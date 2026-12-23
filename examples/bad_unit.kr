@@ -1,0 +1,13 @@
+unit Percent
+unit Celsius
+
+sensor tanah: Percent @ modbus(addr: 1, reg: 0x10)
+actuator pompa: relay @ gpio(pin: 18)
+
+rule salah_satuan every 30s {
+    if tanah < 35C {
+        pompa.on(for: 60s)
+    } else {
+        pompa.off()
+    }
+}

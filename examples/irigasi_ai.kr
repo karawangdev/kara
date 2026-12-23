@@ -1,0 +1,24 @@
+unit Percent
+unit Celsius
+unit Bar
+unit Second
+
+schema Diagnosa {
+    status: str
+    confidence: f32
+}
+
+sensor tanah: Percent @ modbus(addr: 1, reg: 0x10)
+sensor tekanan: Bar @ modbus(addr: 1, reg: 0x12)
+actuator pompa: relay @ gpio(pin: 18)
+
+rule irigasi_ai every 60s {
+    ai_decide Diagnosa min_confidence 0.85
+    if tanah < 35% {
+        pompa.on(for: 90s)
+    } else {
+        pompa.off()
+    }
+} failsafe {
+    pompa.off()
+}
