@@ -2,7 +2,7 @@
 set -eu
 
 echo "[1/11] karac --version..."
-./karac --version | grep -q "karac 0.3.0"
+./karac --version | grep -q "karac 0.4.0"
 
 echo "[2/11] karac check examples/irigasi_ai.kr..."
 ./karac check examples/irigasi_ai.kr | grep -q "OK:"
@@ -40,7 +40,18 @@ echo "[9/11] Testing karac sim (HIL + anomaly Z-score + failsafe)..."
 echo "[10/11] Testing karac graph (Mermaid topology)..."
 ./karac graph examples/irigasi_ai.kr | grep -q "flowchart LR"
 
-echo "[11/11] Testing karac emit-ino (Arduino/ESP32 target)..."
+echo "[11/12] Testing karac emit-ino (Arduino/ESP32 target)..."
 ./karac emit-ino examples/irigasi_ai.kr | grep -q "digitalWrite"
 
-echo "All 11 Kara v0.3 smoke tests passed!"
+echo "[12/12] Testing K001/K002/K004/K005 compiler diagnostics..."
+printf "sensor x: Unknown @ gpio(pin: 1)\n" > /tmp/k001.kr
+./karac check /tmp/k001.kr 2>&1 | grep -q "K001"
+printf "unit Percent\nrule r every 5s {\nif nope < 10%% {\n}\n}\n" > /tmp/k002.kr
+./karac check /tmp/k002.kr 2>&1 | grep -q "K002"
+printf "unit Percent\nsensor s: Percent @ gpio(pin: 1)\nrule r every 5s {\nif s < 10%% {\nnope.off()\n}\n}\n" > /tmp/k004.kr
+./karac check /tmp/k004.kr 2>&1 | grep -q "K004"
+printf "unit Percent\nrule r every 5s {\nai_decide Missing min_confidence 0.8\n}\n" > /tmp/k005.kr
+./karac check /tmp/k005.kr 2>&1 | grep -q "K005"
+rm -f /tmp/k001.kr /tmp/k002.kr /tmp/k004.kr /tmp/k005.kr
+
+echo "All 12 Kara v0.4 smoke tests passed!"
