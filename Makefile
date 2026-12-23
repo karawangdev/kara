@@ -7,7 +7,7 @@ PREFIX  ?= $(HOME)/.local/bin
 all: karac
 
 karac: src/karac.c
-	$(CC) $(CFLAGS) src/karac.c -o karac
+	$(CC) $(CFLAGS) src/karac.c -lm -o karac
 
 test: all
 	sh tests/smoke.sh
