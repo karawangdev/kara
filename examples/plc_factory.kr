@@ -1,0 +1,15 @@
+unit Bar
+unit RPM
+
+sensor tekanan: Bar @ modbus(addr: 2, reg: 0x10)
+actuator katup: relay @ gpio(pin: 22)
+
+rule pengaman_tekanan every 5s {
+    if tekanan > 8bar {
+        katup.on(for: 15s)
+    } else {
+        katup.off()
+    }
+} failsafe {
+    katup.off()
+}

@@ -324,7 +324,7 @@ static void emit_c(const Program *p, FILE *out) {
         fprintf(out, "    else if (csv_mode) printf(\"%s,%s,%%.1f,%%.2f,ok,%%s\\n\", mock_val, confidence, action);\n", r->name, r->sensor_name);
         fprintf(out, "    else {\n");
         fprintf(out, "        printf(\"[rule:%s every %s]\\n\", \"%s\", \"%s\");\n", "%s", "%s", r->name, r->interval);
-        fprintf(out, "        printf(\"  sensor %s = %%.1f %s (z=%.2f)\\n\", mock_val, z);\n", r->sensor_name, r->threshold_unit);
+        fprintf(out, "        printf(\"  sensor %s = %%.1f %s (z=%%.2f)\\n\", mock_val, z);\n", r->sensor_name, r->threshold_unit);
         fprintf(out, "        printf(\"  ACTION   -> %%s\\n\", action);\n");
         fprintf(out, "    }\n");
     }

@@ -1,0 +1,17 @@
+unit Celsius
+unit Percent
+
+sensor suhu: Celsius @ modbus(addr: 1, reg: 0x01)
+sensor lembab: Percent @ modbus(addr: 1, reg: 0x02)
+actuator kipas: relay @ gpio(pin: 16)
+
+rule pendingin_greenhouse every 30s {
+    hysteresis 28
+    if suhu > 32C {
+        kipas.on(for: 120s)
+    } else {
+        kipas.off()
+    }
+} failsafe {
+    kipas.off()
+}
