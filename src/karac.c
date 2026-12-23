@@ -287,14 +287,16 @@ static void emit_c(const Program *p, FILE *out) {
     fprintf(out, "    double mock_val = 28.0;\n");
     fprintf(out, "    double confidence = 0.92;\n");
     fprintf(out, "    bool sensor_ok = true, json_mode = false, csv_mode = false;\n");
-    fprintf(out, "    int pos = 0;\n");
+    fprintf(out, "    int pos = 0, loop_count = 1;\n");
     fprintf(out, "    for (int i = 1; i < argc; i++) {\n");
     fprintf(out, "        if (strcmp(argv[i], \"--json\") == 0) json_mode = true;\n");
     fprintf(out, "        else if (strcmp(argv[i], \"--csv\") == 0) csv_mode = true;\n");
+    fprintf(out, "        else if (strcmp(argv[i], \"--loop\") == 0 && i + 1 < argc) loop_count = atoi(argv[++i]);\n");
     fprintf(out, "        else if (argv[i][0] == 'e' || argv[i][0] == 'E') sensor_ok = false;\n");
     fprintf(out, "        else if (pos == 0) { mock_val = atof(argv[i]); pos++; }\n");
     fprintf(out, "        else if (pos == 1) { confidence = atof(argv[i]); pos++; }\n");
     fprintf(out, "    }\n");
+    fprintf(out, "    for (int tick = 0; tick < loop_count; tick++) {\n");
     fprintf(out, "    ring_push(mock_val);\n\n");
 
     for (int i = 0; i < p->rule_count; i++) {
@@ -329,7 +331,7 @@ static void emit_c(const Program *p, FILE *out) {
         fprintf(out, "    }\n");
     }
 
-    fprintf(out, "    return 0;\n}\n");
+    fprintf(out, "    }\n    return 0;\n}\n");
 }
 
 static void emit_ino(const Program *p, FILE *out) {
@@ -465,8 +467,9 @@ static int run_init(const char *tmpl) {
 
 int main(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        printf("karac v0.4 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
+        printf("karac v0.5 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
         printf("Usage:\n");
+        printf("  karac doctor                       Check local toolchain (cc, git, arduino-cli)\n");
         printf("  karac init --template=<name>       Create starter (irigasi, greenhouse, plc-factory)\n");
         printf("  karac check <file.kr>              Validate syntax, units & AI schemas\n");
         printf("  karac sim <file.kr>                Run hardware-in-the-loop simulation\n");
@@ -479,7 +482,14 @@ int main(int argc, char **argv) {
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-v") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("karac 0.4.0\n");
+        printf("karac 0.5.0\n");
+        return 0;
+    }
+    if (strcmp(cmd, "doctor") == 0) {
+        printf("karac doctor:\n");
+        printf("  cc          : %s\n", system("command -v cc >/dev/null 2>&1") == 0 ? "OK" : "MISSING");
+        printf("  git         : %s\n", system("command -v git >/dev/null 2>&1") == 0 ? "OK" : "MISSING");
+        printf("  arduino-cli : %s\n", system("command -v arduino-cli >/dev/null 2>&1") == 0 ? "OK" : "optional (not installed)");
         return 0;
     }
     if (strcmp(cmd, "init") == 0) {

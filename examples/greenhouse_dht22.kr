@@ -1,0 +1,16 @@
+unit Celsius
+unit Percent
+
+sensor suhu: Celsius @ dht22(pin: 4)
+actuator kipas: relay @ gpio(pin: 16)
+
+rule pendingin_dht22 every 30s {
+    hysteresis 28
+    if suhu > 32C {
+        kipas.on(for: 120s)
+    } else {
+        kipas.off()
+    }
+} failsafe {
+    kipas.off()
+}

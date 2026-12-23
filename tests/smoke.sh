@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-echo "[1/11] karac --version..."
-./karac --version | grep -q "karac 0.4.0"
+echo "[1/14] karac --version..."
+./karac --version | grep -q "karac 0.5.0"
 
 echo "[2/11] karac check examples/irigasi_ai.kr..."
 ./karac check examples/irigasi_ai.kr | grep -q "OK:"
@@ -43,7 +43,7 @@ echo "[10/11] Testing karac graph (Mermaid topology)..."
 echo "[11/12] Testing karac emit-ino (Arduino/ESP32 target)..."
 ./karac emit-ino examples/irigasi_ai.kr | grep -q "digitalWrite"
 
-echo "[12/12] Testing K001/K002/K004/K005 compiler diagnostics..."
+echo "[12/14] Testing K001/K002/K004/K005 compiler diagnostics..."
 printf "sensor x: Unknown @ gpio(pin: 1)\n" > /tmp/k001.kr
 ./karac check /tmp/k001.kr 2>&1 | grep -q "K001"
 printf "unit Percent\nrule r every 5s {\nif nope < 10%% {\n}\n}\n" > /tmp/k002.kr
@@ -54,4 +54,11 @@ printf "unit Percent\nrule r every 5s {\nai_decide Missing min_confidence 0.8\n}
 ./karac check /tmp/k005.kr 2>&1 | grep -q "K005"
 rm -f /tmp/k001.kr /tmp/k002.kr /tmp/k004.kr /tmp/k005.kr
 
-echo "All 12 Kara v0.4 smoke tests passed!"
+echo "[13/14] Testing DHT22 driver in emit-ino..."
+./karac emit-ino examples/greenhouse_dht22.kr | grep -q "DHT.h"
+
+echo "[14/14] Testing karac doctor and --loop 3..."
+./karac doctor | grep -q "cc"
+test "$(./irigasi 20 0.92 --csv --loop 3 | wc -l | tr -d ' ')" -eq 3
+
+echo "All 14 Kara v0.5 smoke tests passed!"
