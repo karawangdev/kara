@@ -1,0 +1,9 @@
+# Binaries
+/karac
+/irigasi
+*.o
+*.dSYM/
+a.out
+
+# OS
+.DS_Store

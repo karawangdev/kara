@@ -1,0 +1,17 @@
+unit Percent
+unit Celsius
+unit Second
+
+sensor tanah: Percent @ modbus(addr: 1, reg: 0x10)
+sensor suhu: Celsius @ modbus(addr: 1, reg: 0x11)
+actuator pompa: relay @ gpio(pin: 18)
+
+rule irigasi_pagi every 30s {
+    if tanah < 35% {
+        pompa.on(for: 120s)
+    } else {
+        pompa.off()
+    }
+} failsafe {
+    pompa.off()
+}
