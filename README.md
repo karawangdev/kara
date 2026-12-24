@@ -61,6 +61,14 @@ Measured on Apple Silicon macOS:
 
 ## Quick Start
 
+Install via Homebrew:
+
+```bash
+brew install karawangdev/tap/kara
+```
+
+Or build from source:
+
 ```bash
 make                                    # builds ./karac
 make test                               # runs all 34 smoke tests
