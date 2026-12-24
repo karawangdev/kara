@@ -17,6 +17,9 @@ typedef struct {
     char unit[MAX_NAME];
     char spec[128];
     int pin;
+    bool has_pin;
+    int addr;
+    int reg;
 } Sensor;
 
 typedef struct {
@@ -24,6 +27,7 @@ typedef struct {
     char kind[MAX_NAME];
     char spec[128];
     int pin;
+    bool has_pin;
 } Actuator;
 
 typedef struct {
@@ -102,6 +106,29 @@ static int parse_pin(const char *spec, int fallback) {
     return atoi(p + 4);
 }
 
+static bool spec_has_pin(const char *spec) {
+    return strstr(spec, "pin:") != NULL;
+}
+
+static int parse_int_field(const char *spec, const char *key, int fallback) {
+    const char *p = strstr(spec, key);
+    if (!p) return fallback;
+    p += strlen(key);
+    while (*p == ' ' || *p == '\t') p++;
+    return (int)strtol(p, NULL, 0);
+}
+
+static unsigned long parse_interval_ms(const char *iv) {
+    if (!iv || !iv[0]) return 1000UL;
+    char *endp = NULL;
+    long val = strtol(iv, &endp, 10);
+    if (val <= 0) return 1000UL;
+    if (endp && strcmp(endp, "ms") == 0) return (unsigned long)val;
+    if (endp && strcmp(endp, "m") == 0) return (unsigned long)val * 60000UL;
+    if (endp && strcmp(endp, "h") == 0) return (unsigned long)val * 3600000UL;
+    return (unsigned long)val * 1000UL;
+}
+
 static const char *suffix_to_unit(const char *suffix, const char *fallback) {
     if (!suffix || suffix[0] == '\0') return fallback;
     if (strcmp(suffix, "%") == 0) return "Percent";
@@ -149,6 +176,7 @@ static const char *hint_for_code(const char *code) {
     if (strcmp(code, "K003") == 0) return "match the threshold suffix (%, C, F, bar, psi, L, mL, W, pH, V, RPM, s) to the sensor unit";
     if (strcmp(code, "K004") == 0) return "declare the actuator with 'actuator <name>: relay|pwm @ gpio(pin: N)' before using it";
     if (strcmp(code, "K005") == 0) return "declare the schema with 'schema <Name>' before using it in ai_decide";
+    if (strcmp(code, "K006") == 0) return "assign a unique GPIO pin to each sensor and actuator";
     return "check Kara syntax";
 }
 
@@ -223,11 +251,38 @@ static int parse_file(const char *path, Program *p) {
                     return 1;
                 }
                 if (p->sensor_count < MAX_ITEMS) {
+                    int pin = parse_pin(spec, 34);
+                    bool hpin = spec_has_pin(spec);
+                    if (hpin) {
+                        for (int i = 0; i < p->sensor_count; i++) {
+                            if (p->sensors[i].has_pin && p->sensors[i].pin == pin) {
+                                char msg[256];
+                                snprintf(msg, sizeof(msg), "duplicate GPIO pin %d for sensor '%s' (already used by sensor '%s')",
+                                         pin, name, p->sensors[i].name);
+                                emit_diag("K006", path, line_no, msg);
+                                fclose(f);
+                                return 1;
+                            }
+                        }
+                        for (int i = 0; i < p->actuator_count; i++) {
+                            if (p->actuators[i].has_pin && p->actuators[i].pin == pin) {
+                                char msg[256];
+                                snprintf(msg, sizeof(msg), "duplicate GPIO pin %d for sensor '%s' (already used by actuator '%s')",
+                                         pin, name, p->actuators[i].name);
+                                emit_diag("K006", path, line_no, msg);
+                                fclose(f);
+                                return 1;
+                            }
+                        }
+                    }
                     Sensor *s = &p->sensors[p->sensor_count++];
                     strncpy(s->name, name, MAX_NAME - 1);
                     strncpy(s->unit, unit, MAX_NAME - 1);
                     strncpy(s->spec, spec, sizeof(s->spec) - 1);
-                    s->pin = parse_pin(spec, 34);
+                    s->pin = pin;
+                    s->has_pin = hpin;
+                    s->addr = parse_int_field(spec, "addr:", strstr(spec, "bme280") ? 0x76 : 1);
+                    s->reg = parse_int_field(spec, "reg:", 0x10);
                 }
             }
         } else if (strncmp(line, "actuator ", 9) == 0) {
@@ -237,11 +292,36 @@ static int parse_file(const char *path, Program *p) {
                 trim(kind);
                 trim(spec);
                 if (p->actuator_count < MAX_ITEMS) {
+                    int pin = parse_pin(spec, 18);
+                    bool hpin = spec_has_pin(spec);
+                    if (hpin) {
+                        for (int i = 0; i < p->sensor_count; i++) {
+                            if (p->sensors[i].has_pin && p->sensors[i].pin == pin) {
+                                char msg[256];
+                                snprintf(msg, sizeof(msg), "duplicate GPIO pin %d for actuator '%s' (already used by sensor '%s')",
+                                         pin, name, p->sensors[i].name);
+                                emit_diag("K006", path, line_no, msg);
+                                fclose(f);
+                                return 1;
+                            }
+                        }
+                        for (int i = 0; i < p->actuator_count; i++) {
+                            if (p->actuators[i].has_pin && p->actuators[i].pin == pin) {
+                                char msg[256];
+                                snprintf(msg, sizeof(msg), "duplicate GPIO pin %d for actuator '%s' (already used by actuator '%s')",
+                                         pin, name, p->actuators[i].name);
+                                emit_diag("K006", path, line_no, msg);
+                                fclose(f);
+                                return 1;
+                            }
+                        }
+                    }
                     Actuator *a = &p->actuators[p->actuator_count++];
                     strncpy(a->name, name, MAX_NAME - 1);
                     strncpy(a->kind, kind, MAX_NAME - 1);
                     strncpy(a->spec, spec, sizeof(a->spec) - 1);
-                    a->pin = parse_pin(spec, 18);
+                    a->pin = pin;
+                    a->has_pin = hpin;
                 }
             }
         } else if (strncmp(line, "rule ", 5) == 0) {
@@ -441,78 +521,173 @@ static void emit_c(const Program *p, FILE *out) {
     fprintf(out, "    }\n    return 0;\n}\n");
 }
 
-static void emit_ino(const Program *p, FILE *out) {
-    const Sensor *s0 = p->sensor_count > 0 ? &p->sensors[0] : NULL;
-    bool use_dht = s0 && strstr(s0->spec, "dht22") != NULL;
-    bool use_bme = s0 && strstr(s0->spec, "bme280") != NULL;
-    bool use_modbus = s0 && strstr(s0->spec, "modbus") != NULL;
-
-    fprintf(out, "// Generated by karac v0.7.0 (Kara -> Arduino/ESP32)\n");
-    if (use_dht) {
-        fprintf(out, "#include <DHT.h>\n#define DHT_PIN %d\nDHT dht(DHT_PIN, DHT22);\n", s0->pin);
-    } else if (use_bme) {
-        fprintf(out, "#include <Wire.h>\n#include <Adafruit_BME280.h>\nAdafruit_BME280 bme;\n");
-    } else if (use_modbus) {
-        fprintf(out, "#include <ModbusMaster.h>\nModbusMaster node;\n");
+static void emit_sensor_read_ino(FILE *out, const Sensor *s, const char *vname, const char *okname) {
+    if (strstr(s->spec, "dht22")) {
+        fprintf(out, "  float %s = %s;\n", vname,
+                strcmp(s->unit, "Percent") == 0 ? "dht.readHumidity()" : "dht.readTemperature()");
+        fprintf(out, "  bool %s = !isnan(%s);\n", okname, vname);
+    } else if (strstr(s->spec, "bme280")) {
+        if (strcmp(s->unit, "Bar") == 0)
+            fprintf(out, "  float %s = bme.readPressure() / 100000.0f;\n", vname);
+        else if (strcmp(s->unit, "Percent") == 0)
+            fprintf(out, "  float %s = bme.readHumidity();\n", vname);
+        else
+            fprintf(out, "  float %s = bme.readTemperature();\n", vname);
+        fprintf(out, "  bool %s = !isnan(%s);\n", okname, vname);
+    } else if (strstr(s->spec, "modbus")) {
+        fprintf(out, "  float %s = 0.0f;\n", vname);
+        fprintf(out, "  node.begin(%d, Serial);\n", s->addr);
+        fprintf(out, "  bool %s = (node.readHoldingRegisters(0x%X, 1) == node.ku8MBSuccess);\n", okname, s->reg);
+        fprintf(out, "  if (%s) %s = (float)node.getResponseBuffer(0);\n", okname, vname);
+    } else {
+        fprintf(out, "  int raw_%s = analogRead(%d);\n", s->name, s->pin);
+        fprintf(out, "  float %s = (raw_%s / 4095.0f) * 100.0f;\n", vname, s->name);
+        fprintf(out, "  bool %s = true;\n", okname);
     }
+}
+
+static void emit_ino(const Program *p, FILE *out) {
+    bool use_dht = false, use_bme = false, use_modbus = false;
+    int dht_pin = 4, bme_addr = 0x76, mb_addr = 1;
+    for (int i = 0; i < p->sensor_count; i++) {
+        if (strstr(p->sensors[i].spec, "dht22")) { use_dht = true; dht_pin = p->sensors[i].pin; }
+        if (strstr(p->sensors[i].spec, "bme280")) { use_bme = true; bme_addr = p->sensors[i].addr; }
+        if (strstr(p->sensors[i].spec, "modbus")) { use_modbus = true; mb_addr = p->sensors[i].addr; }
+    }
+
+    fprintf(out, "// Generated by karac v0.9.0 (Kara -> Arduino/ESP32)\n");
+    fprintf(out, "#include <math.h>\n");
+    fprintf(out, "#ifdef ESP32\n#include <esp_task_wdt.h>\n#endif\n");
+    if (use_dht) fprintf(out, "#include <DHT.h>\n#define DHT_PIN %d\nDHT dht(DHT_PIN, DHT22);\n", dht_pin);
+    if (use_bme) fprintf(out, "#include <Wire.h>\n#include <Adafruit_BME280.h>\nAdafruit_BME280 bme;\n");
+    if (use_modbus) fprintf(out, "#include <ModbusMaster.h>\nModbusMaster node;\n");
     for (int i = 0; i < p->actuator_count; i++) {
         fprintf(out, "const int PIN_%s = %d;\n", p->actuators[i].name, p->actuators[i].pin);
+        fprintf(out, "bool state_%s = false;\n", p->actuators[i].name);
+        fprintf(out, "unsigned long offAt_%s = 0;\n", p->actuators[i].name);
     }
-    fprintf(out, "unsigned long lastTick = 0;\n");
-    fprintf(out, "bool actState = false;\n\n");
-    fprintf(out, "void setup() {\n  Serial.begin(115200);\n");
-    if (use_dht) {
-        fprintf(out, "  dht.begin();\n");
-    } else if (use_bme) {
-        fprintf(out, "  Wire.begin();\n  bme.begin(0x76);\n");
-    } else if (use_modbus) {
-        fprintf(out, "  node.begin(1, Serial);\n");
+    for (int i = 0; i < p->rule_count; i++) {
+        fprintf(out, "unsigned long lastTick_%d = 0;\n", i);
     }
+
+    fprintf(out, "\nvoid setup() {\n  Serial.begin(115200);\n");
+    fprintf(out, "#ifdef ESP32\n  esp_task_wdt_init(10, true);\n  esp_task_wdt_add(NULL);\n#endif\n");
+    if (use_dht) fprintf(out, "  dht.begin();\n");
+    if (use_bme) fprintf(out, "  Wire.begin();\n  bme.begin(0x%X);\n", bme_addr);
+    if (use_modbus) fprintf(out, "  node.begin(%d, Serial);\n", mb_addr);
     for (int i = 0; i < p->actuator_count; i++) {
         fprintf(out, "  pinMode(PIN_%s, OUTPUT);\n  digitalWrite(PIN_%s, LOW);\n",
                 p->actuators[i].name, p->actuators[i].name);
     }
     fprintf(out, "}\n\nvoid loop() {\n");
-    fprintf(out, "  if (millis() - lastTick < 1000) return;\n  lastTick = millis();\n");
-    if (p->rule_count > 0) {
-        const Rule *r = &p->rules[0];
-        if (use_dht) {
-            if (strcmp(r->threshold_unit, "Percent") == 0) {
-                fprintf(out, "  float val = dht.readHumidity(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
-            } else {
-                fprintf(out, "  float val = dht.readTemperature(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
-            }
-        } else if (use_bme) {
-            if (strcmp(r->threshold_unit, "Bar") == 0) {
-                fprintf(out, "  float val = bme.readPressure() / 100000.0f; // sensor: %s (Bar)\n", r->sensor_name);
-            } else if (strcmp(r->threshold_unit, "Percent") == 0) {
-                fprintf(out, "  float val = bme.readHumidity(); // sensor: %s (%%)\n", r->sensor_name);
-            } else {
-                fprintf(out, "  float val = bme.readTemperature(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
-            }
-        } else if (use_modbus) {
-            fprintf(out, "  float val = 0.0f; // modbus: %s (%s)\n", s0->spec, r->threshold_unit);
-            fprintf(out, "  if (node.readHoldingRegisters(0x10, 1) == node.ku8MBSuccess) val = (float)node.getResponseBuffer(0);\n");
-        } else {
-            fprintf(out, "  int raw = analogRead(%d); // sensor: %s (%s)\n",
-                    s0 ? s0->pin : 34, r->sensor_name, r->threshold_unit);
-            fprintf(out, "  float val = (raw / 4095.0) * 100.0;\n");
+    fprintf(out, "#ifdef ESP32\n  esp_task_wdt_reset();\n#endif\n");
+    fprintf(out, "  unsigned long now = millis();\n");
+
+    for (int i = 0; i < p->rule_count; i++) {
+        const Rule *r = &p->rules[i];
+        unsigned long iv_ms = parse_interval_ms(r->interval);
+        const Sensor *s1 = find_sensor(p, r->sensor_name);
+        const Sensor *s2 = r->has_cond2 ? find_sensor(p, r->sensor2_name) : NULL;
+        const Actuator *on_a = find_actuator(p, r->on_actuator);
+        const char *fs_name = r->failsafe_actuator[0] ? r->failsafe_actuator : r->off_actuator;
+        bool is_pwm = on_a && strcmp(on_a->kind, "pwm") == 0;
+
+        fprintf(out, "\n  // Rule: %s (every %s)\n", r->name, r->interval);
+        fprintf(out, "  if (now - lastTick_%d >= %luUL) {\n    lastTick_%d = now;\n", i, iv_ms, i);
+        if (s1) emit_sensor_read_ino(out, s1, "val1", "ok1");
+        else fprintf(out, "    float val1 = 0.0f; bool ok1 = false;\n");
+        if (s2) emit_sensor_read_ino(out, s2, "val2", "ok2");
+
+        fprintf(out, "    if (!ok1%s) {\n", s2 ? " || !ok2" : "");
+        if (fs_name[0]) {
+            fprintf(out, "      state_%s = false;\n", fs_name);
+            fprintf(out, "      %s(PIN_%s, %s); // FAILSAFE\n",
+                    is_pwm ? "analogWrite" : "digitalWrite", fs_name, is_pwm ? "0" : "LOW");
         }
-        fprintf(out, "  if (val %s %.2f) actState = true;\n", r->op, r->threshold);
+        fprintf(out, "      Serial.println(\"{\\\"rule\\\":\\\"%s\\\",\\\"status\\\":\\\"failsafe\\\"}\");\n", r->name);
+        fprintf(out, "    } else {\n");
+        if (s2) {
+            fprintf(out, "      if (val1 %s %.2f %s val2 %s %.2f) {\n",
+                    r->op, r->threshold, r->logic_op, r->op2, r->threshold2);
+        } else {
+            fprintf(out, "      if (val1 %s %.2f) {\n", r->op, r->threshold);
+        }
+        fprintf(out, "        state_%s = true;\n", r->on_actuator);
+        if (r->duration_s > 0) {
+            fprintf(out, "        offAt_%s = now + %luUL;\n", r->on_actuator, (unsigned long)r->duration_s * 1000UL);
+        }
         if (r->has_hysteresis) {
             const char *off_cmp = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0) ? "<=" : ">=";
-            fprintf(out, "  else if (val %s %.2f) actState = false; // hysteresis anti-chatter\n", off_cmp, r->off_threshold);
+            fprintf(out, "      } else if (val1 %s %.2f) {\n        state_%s = false; // hysteresis\n", off_cmp, r->off_threshold, r->on_actuator);
         } else {
-            fprintf(out, "  else actState = false;\n");
+            fprintf(out, "      } else {\n        state_%s = false;\n", r->on_actuator);
         }
-        const Actuator *on_a = find_actuator(p, r->on_actuator);
-        if (on_a && strcmp(on_a->kind, "pwm") == 0) {
-            fprintf(out, "  analogWrite(PIN_%s, actState ? 255 : 0); // PWM actuator\n", r->on_actuator);
-        } else {
-            fprintf(out, "  digitalWrite(PIN_%s, actState ? HIGH : LOW);\n", r->on_actuator);
+        fprintf(out, "      }\n");
+        fprintf(out, "      %s(PIN_%s, state_%s ? %s : %s);\n",
+                is_pwm ? "analogWrite" : "digitalWrite", r->on_actuator, r->on_actuator,
+                is_pwm ? "255" : "HIGH", is_pwm ? "0" : "LOW");
+        fprintf(out, "      Serial.print(\"{\\\"rule\\\":\\\"%s\\\",\\\"value\\\":\"); Serial.print(val1); Serial.print(\",\\\"status\\\":\\\"ok\\\",\\\"on\\\":\"); Serial.print(state_%s ? \"true\" : \"false\"); Serial.println(\"}\");\n",
+                r->name, r->on_actuator);
+        fprintf(out, "    }\n  }\n");
+        if (r->duration_s > 0) {
+            fprintf(out, "  if (state_%s && offAt_%s > 0 && now >= offAt_%s) { state_%s = false; offAt_%s = 0; %s(PIN_%s, %s); }\n",
+                    r->on_actuator, r->on_actuator, r->on_actuator, r->on_actuator, r->on_actuator,
+                    is_pwm ? "analogWrite" : "digitalWrite", r->on_actuator, is_pwm ? "0" : "LOW");
         }
     }
     fprintf(out, "}\n");
+}
+
+static const char *st_op(const char *op) {
+    if (strcmp(op, "==") == 0) return "=";
+    if (strcmp(op, "!=") == 0) return "<>";
+    return op;
+}
+
+static void emit_st(const Program *p, FILE *out) {
+    fprintf(out, "(* Generated by karac v0.9.0 — IEC 61131-3 Structured Text (PLC) *)\n");
+    fprintf(out, "PROGRAM KaraMain\nVAR\n");
+    for (int i = 0; i < p->sensor_count; i++) {
+        fprintf(out, "    %s : REAL := 0.0; (* %s @ %s *)\n",
+                p->sensors[i].name, p->sensors[i].unit, p->sensors[i].spec);
+        fprintf(out, "    %s_ok : BOOL := TRUE;\n", p->sensors[i].name);
+    }
+    for (int i = 0; i < p->actuator_count; i++) {
+        fprintf(out, "    %s : BOOL := FALSE; (* %s @ %s *)\n",
+                p->actuators[i].name, p->actuators[i].kind, p->actuators[i].spec);
+    }
+    fprintf(out, "END_VAR\n\n");
+
+    for (int i = 0; i < p->rule_count; i++) {
+        const Rule *r = &p->rules[i];
+        const char *fs = r->failsafe_actuator[0] ? r->failsafe_actuator : r->off_actuator;
+        fprintf(out, "(* Rule: %s every %s *)\n", r->name, r->interval);
+        if (r->has_cond2) {
+            fprintf(out, "IF NOT (%s_ok AND %s_ok) THEN\n", r->sensor_name, r->sensor2_name);
+        } else {
+            fprintf(out, "IF NOT %s_ok THEN\n", r->sensor_name);
+        }
+        if (fs[0]) fprintf(out, "    %s := FALSE; (* FAILSAFE *)\n", fs);
+        if (r->has_cond2) {
+            const char *lop = strcmp(r->logic_op, "||") == 0 ? "OR" : "AND";
+            fprintf(out, "ELSIF (%s %s %.2f) %s (%s %s %.2f) THEN\n",
+                    r->sensor_name, st_op(r->op), r->threshold, lop,
+                    r->sensor2_name, st_op(r->op2), r->threshold2);
+        } else {
+            fprintf(out, "ELSIF %s %s %.2f THEN\n", r->sensor_name, st_op(r->op), r->threshold);
+        }
+        if (r->on_actuator[0]) fprintf(out, "    %s := TRUE;\n", r->on_actuator);
+        if (r->has_hysteresis) {
+            const char *off_cmp = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0) ? "<=" : ">=";
+            fprintf(out, "ELSIF %s %s %.2f THEN\n", r->sensor_name, off_cmp, r->off_threshold);
+            if (r->off_actuator[0]) fprintf(out, "    %s := FALSE; (* hysteresis *)\n", r->off_actuator);
+        } else {
+            fprintf(out, "ELSE\n");
+            if (r->off_actuator[0]) fprintf(out, "    %s := FALSE;\n", r->off_actuator);
+        }
+        fprintf(out, "END_IF;\n\n");
+    }
+    fprintf(out, "END_PROGRAM\n");
 }
 
 static void emit_graph(const Program *p, FILE *out) {
@@ -759,7 +934,7 @@ static int run_init(const char *tmpl) {
 
 int main(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        printf("karac v0.8.0 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
+        printf("karac v0.9.0 - Kara (.kr) -> C99 / Arduino / ESP32 / PLC compiler\n\n");
         printf("Usage:\n");
         printf("  karac doctor                           Check local toolchain (cc, git, arduino-cli)\n");
         printf("  karac init --template=<name>           Create starter (irigasi, greenhouse, plc-factory)\n");
@@ -770,13 +945,14 @@ int main(int argc, char **argv) {
         printf("  karac graph <file.kr>                  Emit Mermaid flowchart topology\n");
         printf("  karac emit-c <file.kr>                 Emit standalone C99\n");
         printf("  karac emit-ino <file.kr>               Emit Arduino/ESP32 .ino sketch\n");
+        printf("  karac emit-st <file.kr>                Emit IEC 61131-3 Structured Text (PLC)\n");
         printf("  karac build <file.kr> -o <out>         Compile .kr to native binary\n");
         return argc < 2 ? 1 : 0;
     }
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-v") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("karac 0.8.0\n");
+        printf("karac 0.9.0\n");
         return 0;
     }
     if (strcmp(cmd, "doctor") == 0) {
@@ -843,6 +1019,9 @@ int main(int argc, char **argv) {
         return 0;
     } else if (strcmp(cmd, "emit-ino") == 0) {
         emit_ino(&prog, stdout);
+        return 0;
+    } else if (strcmp(cmd, "emit-st") == 0) {
+        emit_st(&prog, stdout);
         return 0;
     } else if (strcmp(cmd, "build") == 0) {
         const char *out_bin = "a.out";

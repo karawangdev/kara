@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/karawangdev/kara/actions/workflows/ci.yml/badge.svg)](https://github.com/karawangdev/kara/actions/workflows/ci.yml)
 
-A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99** and **Arduino/ESP32 (`.ino`)** (`karac v0.8.0`).
+A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99**, **Arduino/ESP32 (`.ino`)**, and **IEC 61131-3 PLC Structured Text (`.st`)** (`karac v0.9.0`).
 
 > **AI-Friendly:** Compact references in [`llms.txt`](llms.txt) and [`SKILL.md`](SKILL.md), plus `karac check --json` (with actionable `hint`) and `karac sim --json`.
 
@@ -20,7 +20,8 @@ A lightweight, offline-first programming language for **industrial automation, a
 - **Hardware-in-the-Loop Simulator (`karac sim [--json]`)** with operator-aware hysteresis (`<`, `<=`, `>`, `>=`), anti-chattering, and Z-score anomaly detection.
 - **AI-Ready Tooling** — `karac outline [--json]`, `karac check --json` (`K000`–`K005` + `hint`), `karac sim --json`, `karac fmt [--check|--stdout]`, and `karac doctor`.
 - **Compound Conditions & Comments** — `if suhu > 35C && lembab > 75%` (both sensors unit-checked with `K002`/`K003` and wired into `karac graph`) plus `/* ... */` block comments.
-- **Multi-Target Exporter (`emit-c`, `emit-ino`, `build`)** — supports **GPIO**, **DHT22**, **BME280 (I2C)**, **Modbus RS485 (`ModbusMaster.h`)**, and **PWM actuators (`analogWrite`)** on Arduino/ESP32.
+- **Multi-Target Exporter (`emit-c`, `emit-ino`, `emit-st`, `build`)** — multi-sensor/multi-rule Arduino/ESP32 sketches (**GPIO**, **DHT22**, **BME280** with parsed `addr:`, **Modbus RS485** with parsed `addr:`/`reg:`, **PWM**, non-blocking `millis()` timers, `isnan()` failsafe, ESP32 WDT, Serial JSON telemetry) plus **IEC 61131-3 Structured Text (`emit-st`)** for PLCs (OpenPLC, Codesys, TwinCAT, TIA Portal).
+- **Hardware Safety Checks (`K000`–`K006`)** — rejects undeclared units, unit mismatches, unknown sensors/actuators/schemas, and duplicate GPIO pin conflicts (`K006`).
 - **Offline Blackbox Ring-Buffer** embedded in generated C99 binaries with `--json`, `--csv`, and `--loop N` telemetry modes.
 - **Mermaid Topology Generator (`karac graph`)** — `Sensor -> Rule -> AI Gate -> Actuator -> Failsafe`.
 - **Project Templates** (`karac init --template=irigasi|greenhouse|plc-factory`).
@@ -30,8 +31,8 @@ See [DESIGN.md](DESIGN.md) for the full language vision.
 ## Quick Start
 
 ```bash
-make                                    # builds ./karac (v0.8.0)
-make test                               # runs all 23 smoke tests
+make                                    # builds ./karac (v0.9.0)
+make test                               # runs all 27 smoke tests
 
 ./karac doctor                          # check cc, git, arduino-cli
 ./karac init --template=greenhouse      # scaffold starter main.kr
@@ -58,6 +59,7 @@ make test                               # runs all 23 smoke tests
 | `K003` | Unit mismatch between sensor and threshold suffix |
 | `K004` | Unknown actuator in rule or failsafe |
 | `K005` | Undeclared schema in `ai_decide` |
+| `K006` | Duplicate GPIO pin conflict across sensors/actuators |
 
 ## License
 

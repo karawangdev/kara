@@ -1,7 +1,7 @@
-# Kara (.kr) v0.8.0 — AI Reference
+# Kara (.kr) v0.9.0 — AI Reference
 
 > Offline-first DSL for industrial automation, agriculture, and edge AI.
-> Compiles to standalone **C99** native binaries or **Arduino/ESP32 (`.ino`)** sketches via `karac`.
+> Compiles to standalone **C99**, **Arduino/ESP32 (`.ino`)**, or **IEC 61131-3 PLC Structured Text (`.st`)** via `karac`.
 
 ## CLI
 - `karac init --template=irigasi|greenhouse|plc-factory` — scaffold `main.kr`
@@ -11,7 +11,8 @@
 - `karac fmt [--check|--stdout] <file.kr>` — canonical 4-space formatter
 - `karac graph <file.kr>` — emit Mermaid `flowchart LR` topology
 - `karac emit-c <file.kr>` — emit standalone C99
-- `karac emit-ino <file.kr>` — emit Arduino/ESP32 sketch (`gpio`, `dht22`, `bme280`, `modbus`, `pwm`)
+- `karac emit-ino <file.kr>` — emit multi-sensor Arduino/ESP32 sketch (`dht22`, `bme280`, `modbus`, `pwm`, `millis()` timers, `isnan()` failsafe, WDT, Serial JSON telemetry)
+- `karac emit-st <file.kr>` — emit IEC 61131-3 Structured Text (`PROGRAM KaraMain`) for PLCs (OpenPLC, Codesys, TwinCAT, TIA Portal)
 - `karac build <file.kr> -o <out>` — compile native binary (`cc -O2 -lm`)
 - `karac doctor` — check `cc`, `git`, `arduino-cli`
 
@@ -29,6 +30,7 @@
 - `K003` unit mismatch between sensor and threshold suffix
 - `K004` unknown actuator in rule/failsafe
 - `K005` undeclared schema in `ai_decide`
+- `K006` duplicate GPIO pin conflict across sensors/actuators
 
 ## Minimal Example
 ```kara
