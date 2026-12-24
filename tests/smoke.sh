@@ -248,7 +248,14 @@ EOF
 ./karac check --json /tmp/k_unused.kr | grep -q '"code":"K008"'
 rm -f /tmp/k_unused.kr
 
-echo "[36/36] Testing schedule window in examples/greenhouse_schedule.kr..."
+echo "[36/38] Testing schedule window in examples/greenhouse_schedule.kr..."
 ./karac check --strict examples/greenhouse_schedule.kr | grep -q "OK:"
 
-echo "All 36 Kara smoke tests passed!"
+echo "[37/38] Testing emit-twin (1-file HTML digital twin)..."
+./karac emit-twin examples/greenhouse_schedule.kr | grep -q "Kara Digital Twin"
+./karac emit-twin examples/greenhouse_schedule.kr | grep -q "greenhouse_siang"
+
+echo "[38/38] Testing emit-systemd (Linux systemd service unit)..."
+./karac emit-systemd examples/greenhouse_schedule.kr | grep -q "\[Service\]"
+
+echo "All 38 Kara smoke tests passed!"
