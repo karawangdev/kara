@@ -157,9 +157,9 @@ rm -f /tmp/k_ext.kr
 
 echo "[29/34] Testing emit-ino --header (drop-in kara_rules.h)..."
 ./karac emit-ino --header examples/greenhouse_compound.kr > /tmp/kara_rules.h
-grep -q "#pragma once" /tmp/kara_rules.h
+grep -q "#ifndef KARA_RULES_H" /tmp/kara_rules.h
 grep -q "kara_eval_ventilasi_cerdas" /tmp/kara_rules.h
-cc -x c -Wall -Wextra -fsyntax-only /tmp/kara_rules.h
+cc -x c -Wall -Wextra -Wno-unused-function -fsyntax-only /tmp/kara_rules.h
 rm -f /tmp/kara_rules.h
 
 echo "[30/34] Testing emitted kara_rules.h logic (ON, hysteresis, failsafe)..."
