@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/karawangdev/kara/actions/workflows/ci.yml/badge.svg)](https://github.com/karawangdev/kara/actions/workflows/ci.yml)
 
-A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99**, **Arduino/ESP32 (`.ino`)**, and **IEC 61131-3 PLC Structured Text (`.st`)** (`karac v0.9.0`).
+A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99**, **Arduino/ESP32 (`.ino`)**, and **IEC 61131-3 PLC Structured Text (`.st`)** (`karac v1.0.0`).
 
 > **AI-Friendly:** Compact references in [`llms.txt`](llms.txt) and [`SKILL.md`](SKILL.md), plus `karac check --json` (with actionable `hint`) and `karac sim --json`.
 
@@ -21,7 +21,7 @@ A lightweight, offline-first programming language for **industrial automation, a
 - **AI-Ready Tooling** — `karac outline [--json]`, `karac check --json` (`K000`–`K005` + `hint`), `karac sim --json`, `karac fmt [--check|--stdout]`, and `karac doctor`.
 - **Compound Conditions & Comments** — `if suhu > 35C && lembab > 75%` (both sensors unit-checked with `K002`/`K003` and wired into `karac graph`) plus `/* ... */` block comments.
 - **Multi-Target Exporter (`emit-c`, `emit-ino`, `emit-st`, `build`)** — multi-sensor/multi-rule Arduino/ESP32 sketches (**GPIO**, **DHT22**, **BME280** with parsed `addr:`, **Modbus RS485** with parsed `addr:`/`reg:`, **PWM**, non-blocking `millis()` timers, `isnan()` failsafe, ESP32 WDT, Serial JSON telemetry) plus **IEC 61131-3 Structured Text (`emit-st`)** for PLCs (OpenPLC, Codesys, TwinCAT, TIA Portal).
-- **Hardware Safety Checks (`K000`–`K006`)** — rejects undeclared units, unit mismatches, unknown sensors/actuators/schemas, and duplicate GPIO pin conflicts (`K006`).
+- **Arduino/ESP32 Library Interop (`extern` & `emit-ino --header`)** — pass any Arduino library via `extern "WiFi.h"` or export a drop-in **`kara_rules.h`** header (`karac emit-ino --header app.kr > kara_rules.h`) so your ESP32 project keeps all its existing C++ libraries while Kara enforces units, hysteresis, timers, and `isnan()` failsafe.
 - **Offline Blackbox Ring-Buffer** embedded in generated C99 binaries with `--json`, `--csv`, and `--loop N` telemetry modes.
 - **Mermaid Topology Generator (`karac graph`)** — `Sensor -> Rule -> AI Gate -> Actuator -> Failsafe`.
 - **Project Templates** (`karac init --template=irigasi|greenhouse|plc-factory`).
@@ -31,8 +31,8 @@ See [DESIGN.md](DESIGN.md) for the full language vision.
 ## Quick Start
 
 ```bash
-make                                    # builds ./karac (v0.9.0)
-make test                               # runs all 27 smoke tests
+make                                    # builds ./karac (v1.0.0)
+make test                               # runs all 30 smoke tests
 
 ./karac doctor                          # check cc, git, arduino-cli
 ./karac init --template=greenhouse      # scaffold starter main.kr

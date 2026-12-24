@@ -1,4 +1,4 @@
-# Kara (.kr) v0.9.0 — AI Reference
+# Kara (.kr) v1.0.0 — AI Reference
 
 > Offline-first DSL for industrial automation, agriculture, and edge AI.
 > Compiles to standalone **C99**, **Arduino/ESP32 (`.ino`)**, or **IEC 61131-3 PLC Structured Text (`.st`)** via `karac`.
@@ -11,7 +11,7 @@
 - `karac fmt [--check|--stdout] <file.kr>` — canonical 4-space formatter
 - `karac graph <file.kr>` — emit Mermaid `flowchart LR` topology
 - `karac emit-c <file.kr>` — emit standalone C99
-- `karac emit-ino <file.kr>` — emit multi-sensor Arduino/ESP32 sketch (`dht22`, `bme280`, `modbus`, `pwm`, `millis()` timers, `isnan()` failsafe, WDT, Serial JSON telemetry)
+- `karac emit-ino [--header] <file.kr>` — emit multi-sensor Arduino/ESP32 `.ino` sketch or drop-in `kara_rules.h` header (works alongside any Arduino library like `WiFi.h`/`PubSubClient.h`; supports `extern "Lib.h"`)
 - `karac emit-st <file.kr>` — emit IEC 61131-3 Structured Text (`PROGRAM KaraMain`) for PLCs (OpenPLC, Codesys, TwinCAT, TIA Portal)
 - `karac build <file.kr> -o <out>` — compile native binary (`cc -O2 -lm`)
 - `karac doctor` — check `cc`, `git`, `arduino-cli`
