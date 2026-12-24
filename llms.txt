@@ -1,0 +1,48 @@
+# Kara (.kr) v0.7.0 — AI Reference
+
+> Offline-first DSL for industrial automation, agriculture, and edge AI.
+> Compiles to standalone **C99** native binaries or **Arduino/ESP32 (`.ino`)** sketches via `karac`.
+
+## CLI
+- `karac init --template=irigasi|greenhouse|plc-factory` — scaffold `main.kr`
+- `karac check [--json] <file.kr>` — validate syntax, units & AI schemas (`K001`–`K005` + `hint`)
+- `karac sim [--json] <file.kr>` — HIL simulation with hysteresis, Z-score anomaly & failsafe
+- `karac fmt [--check|--stdout] <file.kr>` — canonical 4-space formatter
+- `karac graph <file.kr>` — emit Mermaid `flowchart LR` topology
+- `karac emit-c <file.kr>` — emit standalone C99
+- `karac emit-ino <file.kr>` — emit Arduino/ESP32 sketch (`gpio`, `dht22`, `bme280`, `modbus`, `pwm`)
+- `karac build <file.kr> -o <out>` — compile native binary (`cc -O2 -lm`)
+- `karac doctor` — check `cc`, `git`, `arduino-cli`
+
+## Units & Suffixes
+`Percent` (`%`), `Celsius` (`C`), `Fahrenheit` (`F`), `Bar` (`bar`), `psi`, `Liter` (`L`), `mL`, `Watt` (`W`), `pH`, `Volt` (`V`), `RPM`, `Second` (`s`).
+
+## Hardware Specs (`emit-ino`)
+- Sensors: `@ gpio(pin: N)`, `@ dht22(pin: N)`, `@ bme280(addr: 0x76)`, `@ modbus(addr: N, reg: 0xNN)`
+- Actuators: `relay @ gpio(pin: N)` (`digitalWrite`), `pwm @ gpio(pin: N)` (`analogWrite`)
+
+## Diagnostics
+- `K000` missing/unreadable input file
+- `K001` undeclared unit for sensor
+- `K002` unknown sensor in rule
+- `K003` unit mismatch between sensor and threshold suffix
+- `K004` unknown actuator in rule/failsafe
+- `K005` undeclared schema in `ai_decide`
+
+## Minimal Example
+```kara
+unit Celsius
+sensor suhu: Celsius @ bme280(addr: 0x76)
+actuator blower: pwm @ gpio(pin: 18)
+
+rule pendingin every 10s {
+    hysteresis 34
+    if suhu > 40C {
+        blower.on(for: 60s)
+    } else {
+        blower.off()
+    }
+} failsafe {
+    blower.off()
+}
+```

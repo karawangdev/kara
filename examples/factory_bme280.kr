@@ -1,0 +1,17 @@
+unit Celsius
+unit Bar
+unit Second
+
+sensor suhu_ruang: Celsius @ bme280(addr: 0x76)
+actuator blower: pwm @ gpio(pin: 18)
+
+rule pendingin_pabrik every 10s {
+    hysteresis 34
+    if suhu_ruang > 40C {
+        blower.on(for: 60s)
+    } else {
+        blower.off()
+    }
+} failsafe {
+    blower.off()
+}

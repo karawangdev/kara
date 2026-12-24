@@ -122,10 +122,55 @@ static void trim(char *s) {
     if (start != s) memmove(s, start, strlen(start) + 1);
 }
 
+static bool g_json_mode = false;
+
+static void write_json_str(FILE *out, const char *s) {
+    fputc('"', out);
+    for (const char *p = s ? s : ""; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') { fputc('\\', out); fputc((char)c, out); }
+        else if (c == '\n') fputs("\\n", out);
+        else if (c == '\r') fputs("\\r", out);
+        else if (c == '\t') fputs("\\t", out);
+        else fputc((char)c, out);
+    }
+    fputc('"', out);
+}
+
+static const char *hint_for_code(const char *code) {
+    if (strcmp(code, "K001") == 0) return "declare the unit with 'unit <Name>' before referencing it in a sensor";
+    if (strcmp(code, "K002") == 0) return "declare the sensor with 'sensor <name>: <Unit> @ ...' before using it in a rule";
+    if (strcmp(code, "K003") == 0) return "match the threshold suffix (%, C, F, bar, psi, L, mL, W, pH, V, RPM, s) to the sensor unit";
+    if (strcmp(code, "K004") == 0) return "declare the actuator with 'actuator <name>: relay|pwm @ gpio(pin: N)' before using it";
+    if (strcmp(code, "K005") == 0) return "declare the schema with 'schema <Name>' before using it in ai_decide";
+    return "check Kara syntax";
+}
+
+static void emit_diag(const char *code, const char *path, int line_no, const char *msg) {
+    if (!g_json_mode) {
+        fprintf(stderr, "error[%s] %s:%d: %s\n", code, path, line_no, msg);
+        return;
+    }
+    fputs("{\"ok\":false,\"file\":", stdout);
+    write_json_str(stdout, path);
+    fputs(",\"diagnostics\":[{\"code\":", stdout);
+    write_json_str(stdout, code);
+    fputs(",\"file\":", stdout);
+    write_json_str(stdout, path);
+    fprintf(stdout, ",\"line\":%d,\"col\":1,\"message\":", line_no);
+    write_json_str(stdout, msg);
+    fputs(",\"hint\":", stdout);
+    write_json_str(stdout, hint_for_code(code));
+    fputs("}]}\n", stdout);
+}
+
 static int parse_file(const char *path, Program *p) {
     FILE *f = fopen(path, "r");
     if (!f) {
-        fprintf(stderr, "error: cannot open '%s'\n", path);
+        char msg[256];
+        snprintf(msg, sizeof(msg), "cannot open '%s'", path);
+        if (g_json_mode) emit_diag("K000", path, 0, msg);
+        else fprintf(stderr, "error: %s\n", msg);
         return 1;
     }
 
@@ -156,8 +201,9 @@ static int parse_file(const char *path, Program *p) {
                 trim(unit);
                 trim(spec);
                 if (!has_unit(p, unit)) {
-                    fprintf(stderr, "error[K001] %s:%d: undeclared unit '%s' for sensor '%s'\n",
-                            path, line_no, unit, name);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "undeclared unit '%s' for sensor '%s'", unit, name);
+                    emit_diag("K001", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -200,7 +246,9 @@ static int parse_file(const char *path, Program *p) {
             double min_c = 0.80;
             if (sscanf(line + 10, "%63s min_confidence %lf", sname, &min_c) >= 1) {
                 if (!has_schema(p, sname)) {
-                    fprintf(stderr, "error[K005] %s:%d: undeclared schema '%s'\n", path, line_no, sname);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "undeclared schema '%s'", sname);
+                    emit_diag("K005", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -216,7 +264,9 @@ static int parse_file(const char *path, Program *p) {
             if (sscanf(line + 3, "%63s %3s %31s", sname, op, val_str) == 3) {
                 const Sensor *s = find_sensor(p, sname);
                 if (!s) {
-                    fprintf(stderr, "error[K002] %s:%d: unknown sensor '%s'\n", path, line_no, sname);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "unknown sensor '%s'", sname);
+                    emit_diag("K002", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -227,8 +277,10 @@ static int parse_file(const char *path, Program *p) {
                 const char *u = suffix_to_unit(endp, s->unit);
                 strncpy(cur_rule->threshold_unit, u, MAX_NAME - 1);
                 if (strcmp(cur_rule->threshold_unit, s->unit) != 0) {
-                    fprintf(stderr, "error[K003] %s:%d: unit mismatch for sensor '%s' (expected %s, got %s)\n",
-                            path, line_no, sname, s->unit, cur_rule->threshold_unit);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "unit mismatch for sensor '%s' (expected %s, got %s)",
+                             sname, s->unit, cur_rule->threshold_unit);
+                    emit_diag("K003", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -239,7 +291,9 @@ static int parse_file(const char *path, Program *p) {
             if (sscanf(line, "%63[^.].on(for: %ds)", aname, &dur) >= 1) {
                 trim(aname);
                 if (!find_actuator(p, aname)) {
-                    fprintf(stderr, "error[K004] %s:%d: unknown actuator '%s'\n", path, line_no, aname);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "unknown actuator '%s'", aname);
+                    emit_diag("K004", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -251,7 +305,9 @@ static int parse_file(const char *path, Program *p) {
             if (sscanf(line, "%63[^.].off()", aname) == 1) {
                 trim(aname);
                 if (!find_actuator(p, aname)) {
-                    fprintf(stderr, "error[K004] %s:%d: unknown actuator '%s'\n", path, line_no, aname);
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "unknown actuator '%s'", aname);
+                    emit_diag("K004", path, line_no, msg);
                     fclose(f);
                     return 1;
                 }
@@ -269,7 +325,7 @@ static int parse_file(const char *path, Program *p) {
 }
 
 static void emit_c(const Program *p, FILE *out) {
-    fprintf(out, "/* Generated by karac v0.3 (Kara -> C99) */\n");
+    fprintf(out, "/* Generated by karac v0.7.0 (Kara -> C99) */\n");
     fprintf(out, "#include <stdio.h>\n#include <stdbool.h>\n#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n\n");
     fprintf(out, "/* Offline Blackbox Ring-Buffer (fixed 8 slots) */\n");
     fprintf(out, "static double g_ring[8];\nstatic int g_ring_idx = 0, g_ring_len = 0;\n");
@@ -335,21 +391,31 @@ static void emit_c(const Program *p, FILE *out) {
 }
 
 static void emit_ino(const Program *p, FILE *out) {
-    fprintf(out, "// Generated by karac v0.3 (Kara -> Arduino/ESP32)\n");
-    if (p->sensor_count > 0 && strstr(p->sensors[0].spec, "dht22")) {
-        fprintf(out, "#include <DHT.h>\n#define DHT_PIN %d\nDHT dht(DHT_PIN, DHT22);\n", p->sensors[0].pin);
+    const Sensor *s0 = p->sensor_count > 0 ? &p->sensors[0] : NULL;
+    bool use_dht = s0 && strstr(s0->spec, "dht22") != NULL;
+    bool use_bme = s0 && strstr(s0->spec, "bme280") != NULL;
+    bool use_modbus = s0 && strstr(s0->spec, "modbus") != NULL;
+
+    fprintf(out, "// Generated by karac v0.7.0 (Kara -> Arduino/ESP32)\n");
+    if (use_dht) {
+        fprintf(out, "#include <DHT.h>\n#define DHT_PIN %d\nDHT dht(DHT_PIN, DHT22);\n", s0->pin);
+    } else if (use_bme) {
+        fprintf(out, "#include <Wire.h>\n#include <Adafruit_BME280.h>\nAdafruit_BME280 bme;\n");
+    } else if (use_modbus) {
+        fprintf(out, "#include <ModbusMaster.h>\nModbusMaster node;\n");
     }
     for (int i = 0; i < p->actuator_count; i++) {
         fprintf(out, "const int PIN_%s = %d;\n", p->actuators[i].name, p->actuators[i].pin);
     }
     fprintf(out, "unsigned long lastTick = 0;\n");
-    fprintf(out, "bool relayState = false;\n\n");
+    fprintf(out, "bool actState = false;\n\n");
     fprintf(out, "void setup() {\n  Serial.begin(115200);\n");
-    if (p->sensor_count > 0 && strstr(p->sensors[0].spec, "dht22")) {
+    if (use_dht) {
         fprintf(out, "  dht.begin();\n");
-    }
-    if (p->sensor_count > 0 && strstr(p->sensors[0].spec, "dht22")) {
-        fprintf(out, "#include <DHT.h>\n#define DHT_PIN %d\nDHT dht(DHT_PIN, DHT22);\n", p->sensors[0].pin);
+    } else if (use_bme) {
+        fprintf(out, "  Wire.begin();\n  bme.begin(0x76);\n");
+    } else if (use_modbus) {
+        fprintf(out, "  node.begin(1, Serial);\n");
     }
     for (int i = 0; i < p->actuator_count; i++) {
         fprintf(out, "  pinMode(PIN_%s, OUTPUT);\n  digitalWrite(PIN_%s, LOW);\n",
@@ -359,20 +425,41 @@ static void emit_ino(const Program *p, FILE *out) {
     fprintf(out, "  if (millis() - lastTick < 1000) return;\n  lastTick = millis();\n");
     if (p->rule_count > 0) {
         const Rule *r = &p->rules[0];
-        if (p->sensor_count > 0 && strstr(p->sensors[0].spec, "dht22")) {
-            fprintf(out, "  float val = dht.readTemperature(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
+        if (use_dht) {
+            if (strcmp(r->threshold_unit, "Percent") == 0) {
+                fprintf(out, "  float val = dht.readHumidity(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
+            } else {
+                fprintf(out, "  float val = dht.readTemperature(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
+            }
+        } else if (use_bme) {
+            if (strcmp(r->threshold_unit, "Bar") == 0) {
+                fprintf(out, "  float val = bme.readPressure() / 100000.0f; // sensor: %s (Bar)\n", r->sensor_name);
+            } else if (strcmp(r->threshold_unit, "Percent") == 0) {
+                fprintf(out, "  float val = bme.readHumidity(); // sensor: %s (%%)\n", r->sensor_name);
+            } else {
+                fprintf(out, "  float val = bme.readTemperature(); // sensor: %s (%s)\n", r->sensor_name, r->threshold_unit);
+            }
+        } else if (use_modbus) {
+            fprintf(out, "  float val = 0.0f; // modbus: %s (%s)\n", s0->spec, r->threshold_unit);
+            fprintf(out, "  if (node.readHoldingRegisters(0x10, 1) == node.ku8MBSuccess) val = (float)node.getResponseBuffer(0);\n");
         } else {
             fprintf(out, "  int raw = analogRead(%d); // sensor: %s (%s)\n",
-                    p->sensor_count > 0 ? p->sensors[0].pin : 34, r->sensor_name, r->threshold_unit);
+                    s0 ? s0->pin : 34, r->sensor_name, r->threshold_unit);
             fprintf(out, "  float val = (raw / 4095.0) * 100.0;\n");
         }
-        fprintf(out, "  if (val %s %.2f) relayState = true;\n", r->op, r->threshold);
+        fprintf(out, "  if (val %s %.2f) actState = true;\n", r->op, r->threshold);
         if (r->has_hysteresis) {
-            fprintf(out, "  else if (val >= %.2f) relayState = false; // hysteresis anti-chatter\n", r->off_threshold);
+            const char *off_cmp = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0) ? "<=" : ">=";
+            fprintf(out, "  else if (val %s %.2f) actState = false; // hysteresis anti-chatter\n", off_cmp, r->off_threshold);
         } else {
-            fprintf(out, "  else relayState = false;\n");
+            fprintf(out, "  else actState = false;\n");
         }
-        fprintf(out, "  digitalWrite(PIN_%s, relayState ? HIGH : LOW);\n", r->on_actuator);
+        const Actuator *on_a = find_actuator(p, r->on_actuator);
+        if (on_a && strcmp(on_a->kind, "pwm") == 0) {
+            fprintf(out, "  analogWrite(PIN_%s, actState ? 255 : 0); // PWM actuator\n", r->on_actuator);
+        } else {
+            fprintf(out, "  digitalWrite(PIN_%s, actState ? HIGH : LOW);\n", r->on_actuator);
+        }
     }
     fprintf(out, "}\n");
 }
@@ -402,19 +489,40 @@ static void emit_graph(const Program *p, FILE *out) {
     }
 }
 
-static int run_sim(const Program *p) {
+static bool eval_cmp(double v, const char *op, double th) {
+    if (strcmp(op, "<") == 0) return v < th;
+    if (strcmp(op, "<=") == 0) return v <= th;
+    if (strcmp(op, ">") == 0) return v > th;
+    if (strcmp(op, ">=") == 0) return v >= th;
+    if (strcmp(op, "==") == 0) return fabs(v - th) < 1e-6;
+    if (strcmp(op, "!=") == 0) return fabs(v - th) >= 1e-6;
+    return v < th;
+}
+
+static int run_sim(const Program *p, bool as_json) {
     if (p->rule_count == 0) {
-        fprintf(stderr, "error: no rules to simulate\n");
+        if (as_json) printf("{\"ok\":false,\"error\":\"no rules to simulate\"}\n");
+        else fprintf(stderr, "error: no rules to simulate\n");
         return 1;
     }
     const Rule *r = &p->rules[0];
+    bool gt_mode = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0);
     double samples[] = {60, 50, 40, 30, 20, 35, 58, 95};
-    bool ok[]        = {1,  1,  1,  1,  1,  1,  1,  1};
     double ring[8] = {0};
     int rlen = 0, ridx = 0;
     bool state_on = false;
 
-    printf("=== karac sim: %s (sensor: %s [%s]) ===\n", r->name, r->sensor_name, r->threshold_unit);
+    if (as_json) {
+        fputs("{\"ok\":true,\"rule\":", stdout);
+        write_json_str(stdout, r->name);
+        fputs(",\"sensor\":", stdout);
+        write_json_str(stdout, r->sensor_name);
+        fputs(",\"unit\":", stdout);
+        write_json_str(stdout, r->threshold_unit);
+        fputs(",\"ticks\":[", stdout);
+    } else {
+        printf("=== karac sim: %s (sensor: %s [%s]) ===\n", r->name, r->sensor_name, r->threshold_unit);
+    }
     for (int t = 0; t < 8; t++) {
         double v = samples[t];
         double mean = 0, sd = 0, z = 0;
@@ -429,20 +537,91 @@ static int run_sim(const Program *p) {
         ridx = (ridx + 1) % 8;
         if (rlen < 8) rlen++;
 
-        if (v < r->threshold) state_on = true;
-        else if (r->has_hysteresis && v >= r->off_threshold) state_on = false;
+        if (eval_cmp(v, r->op, r->threshold)) state_on = true;
+        else if (r->has_hysteresis && (gt_mode ? v <= r->off_threshold : v >= r->off_threshold)) state_on = false;
         else if (!r->has_hysteresis) state_on = false;
 
-        printf("  t=%d  val=%5.1f  z=%4.2f%s  -> %s.%s\n",
-               t, v, z, z > 2.0 ? " [ANOMALY]" : "          ",
-               state_on ? r->on_actuator : r->off_actuator,
-               state_on ? "on()" : "off()");
-        (void)ok[t];
+        const char *act_name = state_on ? r->on_actuator : r->off_actuator;
+        const char *act_fn = state_on ? "on()" : "off()";
+        if (as_json) {
+            if (t > 0) fputc(',', stdout);
+            fprintf(stdout, "{\"t\":%d,\"value\":%.1f,\"zscore\":%.2f,\"anomaly\":%s,\"action\":\"%s.%s\"}",
+                    t, v, z, z > 2.0 ? "true" : "false", act_name, act_fn);
+        } else {
+            printf("  t=%d  val=%5.1f  z=%4.2f%s  -> %s.%s\n",
+                   t, v, z, z > 2.0 ? " [ANOMALY]" : "          ", act_name, act_fn);
+        }
     }
     if (r->has_failsafe) {
         const char *fs = r->failsafe_actuator[0] ? r->failsafe_actuator : r->off_actuator;
-        printf("  t=8  val=  ERR  -> FAILSAFE: %s.off()\n", fs);
+        if (as_json) {
+            fprintf(stdout, ",{\"t\":8,\"value\":null,\"zscore\":0.00,\"anomaly\":false,\"failsafe\":true,\"action\":\"%s.off()\"}", fs);
+        } else {
+            printf("  t=8  val=  ERR  -> FAILSAFE: %s.off()\n", fs);
+        }
     }
+    if (as_json) fputs("]}\n", stdout);
+    return 0;
+}
+
+static int run_fmt(const char *path, bool check_only, bool to_stdout) {
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "error: cannot open '%s'\n", path);
+        return 1;
+    }
+    char *orig = malloc(65536);
+    char *out = malloc(65536);
+    if (!orig || !out) { fclose(f); free(orig); free(out); return 1; }
+    size_t n = fread(orig, 1, 65535, f);
+    orig[n] = '\0';
+    fclose(f);
+
+    int indent = 0;
+    size_t olen = 0;
+    char *p = orig;
+    while (*p && olen + 512 < 65535) {
+        char line[512];
+        size_t ll = 0;
+        while (*p && *p != '\n' && ll + 1 < sizeof(line)) line[ll++] = *p++;
+        if (*p == '\n') p++;
+        line[ll] = '\0';
+        trim(line);
+        if (line[0] == '\0') {
+            if (olen > 0 && !(olen >= 2 && out[olen - 1] == '\n' && out[olen - 2] == '\n'))
+                out[olen++] = '\n';
+            continue;
+        }
+        if (line[0] == '}' && indent > 0) indent--;
+        for (int i = 0; i < indent; i++) {
+            memcpy(out + olen, "    ", 4);
+            olen += 4;
+        }
+        size_t tl = strlen(line);
+        memcpy(out + olen, line, tl);
+        olen += tl;
+        out[olen++] = '\n';
+        if (line[tl - 1] == '{') indent++;
+    }
+    out[olen] = '\0';
+
+    if (to_stdout) {
+        fputs(out, stdout);
+        free(orig); free(out);
+        return 0;
+    }
+    if (check_only) {
+        bool same = (strcmp(orig, out) == 0);
+        if (!same) fprintf(stderr, "fmt: %s needs formatting\n", path);
+        free(orig); free(out);
+        return same ? 0 : 1;
+    }
+    FILE *wf = fopen(path, "w");
+    if (!wf) { free(orig); free(out); return 1; }
+    fputs(out, wf);
+    fclose(wf);
+    printf("Formatted: %s\n", path);
+    free(orig); free(out);
     return 0;
 }
 
@@ -467,22 +646,23 @@ static int run_init(const char *tmpl) {
 
 int main(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        printf("karac v0.5 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
+        printf("karac v0.7.0 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
         printf("Usage:\n");
-        printf("  karac doctor                       Check local toolchain (cc, git, arduino-cli)\n");
-        printf("  karac init --template=<name>       Create starter (irigasi, greenhouse, plc-factory)\n");
-        printf("  karac check <file.kr>              Validate syntax, units & AI schemas\n");
-        printf("  karac sim <file.kr>                Run hardware-in-the-loop simulation\n");
-        printf("  karac graph <file.kr>              Emit Mermaid flowchart topology\n");
-        printf("  karac emit-c <file.kr>             Emit standalone C99\n");
-        printf("  karac emit-ino <file.kr>           Emit Arduino/ESP32 .ino sketch\n");
-        printf("  karac build <file.kr> -o <out>     Compile .kr to native binary\n");
+        printf("  karac doctor                           Check local toolchain (cc, git, arduino-cli)\n");
+        printf("  karac init --template=<name>           Create starter (irigasi, greenhouse, plc-factory)\n");
+        printf("  karac fmt [--check|--stdout] <file.kr> Format .kr source canonically\n");
+        printf("  karac check [--json] <file.kr>         Validate syntax, units & AI schemas\n");
+        printf("  karac sim [--json] <file.kr>           Run hardware-in-the-loop simulation\n");
+        printf("  karac graph <file.kr>                  Emit Mermaid flowchart topology\n");
+        printf("  karac emit-c <file.kr>                 Emit standalone C99\n");
+        printf("  karac emit-ino <file.kr>               Emit Arduino/ESP32 .ino sketch\n");
+        printf("  karac build <file.kr> -o <out>         Compile .kr to native binary\n");
         return argc < 2 ? 1 : 0;
     }
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-v") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("karac 0.5.0\n");
+        printf("karac 0.7.0\n");
         return 0;
     }
     if (strcmp(cmd, "doctor") == 0) {
@@ -497,22 +677,47 @@ int main(int argc, char **argv) {
         if (argc >= 3 && strncmp(argv[2], "--template=", 11) == 0) tmpl = argv[2] + 11;
         return run_init(tmpl);
     }
-    if (argc < 3) {
-        fprintf(stderr, "error: missing input .kr file\n");
+    if (strcmp(cmd, "fmt") == 0) {
+        bool check_only = false, to_stdout = false;
+        const char *input = NULL;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--check") == 0) check_only = true;
+            else if (strcmp(argv[i], "--stdout") == 0) to_stdout = true;
+            else if (!input) input = argv[i];
+        }
+        if (!input) { fprintf(stderr, "error: missing input .kr file\n"); return 1; }
+        return run_fmt(input, check_only, to_stdout);
+    }
+
+    const char *input = NULL;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--json") == 0) g_json_mode = true;
+        else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) i++;
+        else if (!input && argv[i][0] != '-') input = argv[i];
+    }
+    if (!input) {
+        if (g_json_mode) emit_diag("K000", "", 0, "missing input .kr file");
+        else fprintf(stderr, "error: missing input .kr file\n");
         return 1;
     }
 
-    const char *input = argv[2];
     Program prog;
     memset(&prog, 0, sizeof(prog));
     if (parse_file(input, &prog) != 0) return 1;
 
     if (strcmp(cmd, "check") == 0) {
-        printf("OK: %s (%d units, %d sensors, %d actuators, %d schemas, %d rules)\n",
-               input, prog.unit_count, prog.sensor_count, prog.actuator_count, prog.schema_count, prog.rule_count);
+        if (g_json_mode) {
+            fputs("{\"ok\":true,\"file\":", stdout);
+            write_json_str(stdout, input);
+            fprintf(stdout, ",\"units\":%d,\"sensors\":%d,\"actuators\":%d,\"schemas\":%d,\"rules\":%d,\"diagnostics\":[]}\n",
+                    prog.unit_count, prog.sensor_count, prog.actuator_count, prog.schema_count, prog.rule_count);
+        } else {
+            printf("OK: %s (%d units, %d sensors, %d actuators, %d schemas, %d rules)\n",
+                   input, prog.unit_count, prog.sensor_count, prog.actuator_count, prog.schema_count, prog.rule_count);
+        }
         return 0;
     } else if (strcmp(cmd, "sim") == 0) {
-        return run_sim(&prog);
+        return run_sim(&prog, g_json_mode);
     } else if (strcmp(cmd, "graph") == 0) {
         emit_graph(&prog, stdout);
         return 0;

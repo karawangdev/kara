@@ -1,0 +1,26 @@
+---
+name: kara-lang
+description: Write, validate, simulate, format, and transpile Kara (.kr) industrial/IoT rules with karac v0.7.0.
+---
+
+# Kara (.kr) Coding Skill
+
+Read `llms.txt` for the unit table and hardware specs.
+
+## 1-Turn Agent Loop
+1. Write clean `.kr` with explicit `unit`, `sensor`, `actuator`, `rule`, and `failsafe`.
+2. Validate with structured diagnostics:
+   ```sh
+   karac check --json path/to/file.kr
+   ```
+3. Fix strictly by `code` + `line` + `hint`:
+   - `K001` declare `unit <Name>`
+   - `K002` declare `sensor <name>: <Unit> @ ...`
+   - `K003` match threshold suffix (`%`, `C`, `bar`, etc.) to sensor unit
+   - `K004` declare `actuator <name>: relay|pwm @ gpio(pin: N)`
+   - `K005` declare `schema <Name>`
+4. Format and simulate:
+   ```sh
+   karac fmt path/to/file.kr && karac sim --json path/to/file.kr
+   ```
+5. Export target: `karac emit-ino file.kr` (ESP32/Arduino) or `karac build file.kr -o out` (native C99).
