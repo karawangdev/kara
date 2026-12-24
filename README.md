@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" width="580" alt="Kara &amp; Wang — KarawangDev Languages" />
+</p>
+
 # Kara (`.kr`)
 
 A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99** and **Arduino/ESP32 (`.ino`)**.

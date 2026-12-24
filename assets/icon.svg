@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Kara &amp; Wang Interlocking Logo">
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="#090E0C"/>
+  <!-- Exact 180-degree interlocking pair with split teal diamond core -->
+  <g transform="translate(128, 128)">
+    <!-- Kara (left emerald peak) -->
+    <polygon points="-92,8 -24,-60 2,-34 -40,8 14,62 -24,62 -58,28 -92,62" fill="#34D399"/>
+    <!-- Wang (right amber 180-degree complement) -->
+    <polygon points="92,-8 24,60 -2,34 40,-8 -14,-62 24,-62 58,-28 92,-62" fill="#E5B567"/>
+    <!-- Centered split teal diamond -->
+    <polygon points="-18,-5 18,-5 0,-23" fill="#2DD4BF"/>
+    <polygon points="-18,5 18,5 0,23" fill="#2DD4BF"/>
+  </g>
+</svg>

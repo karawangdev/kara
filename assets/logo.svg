@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="580" height="160" viewBox="0 0 580 160" role="img" aria-label="Kara &amp; Wang">
+  <defs>
+    <style>
+      .word-k { font: 800 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #34D399; letter-spacing: 0.5px; }
+      .word-w { font: 800 44px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #E5B567; letter-spacing: 0.5px; }
+      .sub { font: 500 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #7B9487; letter-spacing: 0.6px; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="579" height="159" rx="16" fill="#090E0C" stroke="#1F2E27" stroke-width="1"/>
+
+  <g transform="translate(96, 80) scale(0.56)">
+    <polygon points="-92,8 -24,-60 2,-34 -40,8 14,62 -24,62 -58,28 -92,62" fill="#34D399"/>
+    <polygon points="92,-8 24,60 -2,34 40,-8 -14,-62 24,-62 58,-28 92,-62" fill="#E5B567"/>
+    <polygon points="-18,-5 18,-5 0,-23" fill="#2DD4BF"/>
+    <polygon points="-18,5 18,5 0,23" fill="#2DD4BF"/>
+  </g>
+
+  <text x="180" y="88"><tspan class="word-k">kara</tspan><tspan class="word-w">wang</tspan></text>
+  <text class="sub" x="182" y="114">karawangdev · .kr / .wg · c99</text>
+</svg>
