@@ -8,45 +8,73 @@
 
 [![CI](https://github.com/karawangdev/kara/actions/workflows/ci.yml/badge.svg)](https://github.com/karawangdev/kara/actions/workflows/ci.yml)
 
-A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99**, **Arduino/ESP32 (`.ino`)**, and **IEC 61131-3 PLC Structured Text (`.st`)** (`karac v1.1.0`).
+A lightweight, offline-first declarative DSL for **industrial automation, agriculture, and edge AI** — compiling one concise rule file to standalone **C99**, **Arduino/ESP32 (`.ino` / `.h`)**, and **IEC 61131-3 PLC Structured Text (`.st`)**.
 
-> **AI-Friendly:** Compact references in [`llms.txt`](llms.txt) and [`SKILL.md`](SKILL.md), plus `karac check --json` (with actionable `hint`) and `karac sim --json`.
+> **AI-Friendly:** Compact references in [`llms.txt`](llms.txt) and [`SKILL.md`](SKILL.md), plus `outline --json`, `check --json` (with actionable `hint`), and `sim --json`. See [DESIGN.md](DESIGN.md) for language principles and [`CHANGELOG.md`](CHANGELOG.md) for release history.
 
-## Features (`v0.7.0`)
+## Core Features
 
-- **Physical Units of Measure** (`Percent`, `Celsius`, `Fahrenheit`, `Bar`, `psi`, `Liter`, `mL`, `Watt`, `pH`, `Volt`, `RPM`, `Second`) with compile-time checking (`error[K003]`).
-- **Edge AI `schema` + `ai_decide`** confidence gate (`min_confidence`).
-- **Built-in `failsafe` blocks** for sensor timeout / error safety.
-- **Hardware-in-the-Loop Simulator (`karac sim [--json]`)** with operator-aware hysteresis (`<`, `<=`, `>`, `>=`), anti-chattering, and Z-score anomaly detection.
-- **AI-Ready Tooling** — `karac outline [--json]`, `karac check --json` (`K000`–`K005` + `hint`), `karac sim --json`, `karac fmt [--check|--stdout]`, and `karac doctor`.
-- **Compound Conditions & Comments** — `if suhu > 35C && lembab > 75%` (both sensors unit-checked with `K002`/`K003` and wired into `karac graph`) plus `/* ... */` block comments.
-- **Multi-Target Exporter (`emit-c`, `emit-ino`, `emit-st`, `build`)** — multi-sensor/multi-rule Arduino/ESP32 sketches (**GPIO**, **DHT22**, **BME280** with parsed `addr:`, **Modbus RS485** with parsed `addr:`/`reg:`, **PWM**, non-blocking `millis()` timers, `isnan()` failsafe, ESP32 WDT, Serial JSON telemetry) plus **IEC 61131-3 Structured Text (`emit-st`)** for PLCs (OpenPLC, Codesys, TwinCAT, TIA Portal).
-- **Multi-Action Rules & `--strict` (`K007`)** — trigger multiple actuators simultaneously (`katup.on(for: 30s)` + `alarm.on(for: 10s)`) with full `failsafe` shutdown across `emit-ino` and `emit-st`; `karac check --strict` rejects any rule without a `failsafe` block (`K007`).
-- **Offline Blackbox Ring-Buffer** embedded in generated C99 binaries with `--json`, `--csv`, and `--loop N` telemetry modes.
-- **Mermaid Topology Generator (`karac graph`)** — `Sensor -> Rule -> AI Gate -> Actuator -> Failsafe`.
-- **Project Templates** (`karac init --template=irigasi|greenhouse|plc-factory`).
+- **Compile-Time Physical Units** — `Percent` (`%`), `Celsius` (`C`), `Fahrenheit` (`F`), `Bar` (`bar`), `psi`, `Liter` (`L`), `mL`, `Watt` (`W`), `pH`, `Volt` (`V`), `RPM`, `Second` (`s`) checked on every rule and compound `&&`/`||` condition (`K003`).
+- **Safety-First Control** — explicit `failsafe` blocks (enforceable with `--strict` / `K007`), duplicate GPIO pin conflict detection (`K006`), hysteresis anti-chattering, and automatic `NaN`/timeout shutdown.
+- **Offline Edge AI Gates** — `schema` + `ai_decide` confidence thresholds (`min_confidence`) keep actuators from firing on low-confidence local inference.
+- **Multi-Target Hardware Output** — export one `.kr` file to:
+  - **Arduino/ESP32 (`.ino`)** — multi-sensor/multi-rule sketches (`gpio`, `dht22`, `bme280`, `modbus`, `pwm`), non-blocking `millis()` timers, ESP32 Watchdog, and Serial JSON telemetry.
+  - **Drop-in C/C++ Header (`--header`)** — zero-allocation `kara_rules.h` with per-actuator timers so you can keep **any** Arduino IDE / PlatformIO library (`WiFi.h`, `PubSubClient.h`, `TFT_eSPI.h`, etc.).
+  - **PLC Structured Text (`emit-st`)** — IEC 61131-3 `PROGRAM KaraMain` ready for OpenPLC, Codesys, TwinCAT, and TIA Portal.
+  - **Native C99 (`build`)** — tiny offline binary with a blackbox ring-buffer, Z-score anomaly detection, and `--json`/`--csv`/`--loop N` telemetry.
+- **Built-in Simulator & Topology Graph** — `karac sim [--json]` for hardware-in-the-loop verification and `karac graph` for Mermaid `flowchart LR` diagrams.
 
-See [DESIGN.md](DESIGN.md) for the full language vision.
+## Example
+
+```kara
+extern "WiFi.h"
+unit Celsius
+unit Percent
+
+sensor suhu: Celsius @ bme280(addr: 0x76)
+sensor lembab: Percent @ dht22(pin: 4)
+actuator kipas: pwm @ gpio(pin: 16)
+actuator alarm: relay @ gpio(pin: 17)
+
+rule ventilasi every 15s {
+    hysteresis 30
+    if suhu > 35C && lembab > 75% {
+        kipas.on(for: 120s)
+        alarm.on(for: 10s)
+    } else {
+        kipas.off()
+        alarm.off()
+    }
+} failsafe {
+    kipas.off()
+    alarm.off()
+}
+```
+
+## Benchmarks
+
+Measured on Apple Silicon macOS:
+- `karac check --strict` / `sim --json` / `emit-ino --header` / `emit-st`: **`2.44–2.48 ms`** median
+- Generated `kara_rules.h`: **`1.25 KB`** (zero heap allocation)
+- Rule evaluation throughput (`C++ -O3`): **`492.4M evals/sec`** (`50M` evals in `101.54 ms`)
+- `karac` compiler binary: **`67.0 KB`**
 
 ## Quick Start
 
 ```bash
-make                                    # builds ./karac (v1.1.0)
-make test                               # runs all 33 smoke tests
+make                                    # builds ./karac
+make test                               # runs all 34 smoke tests
 
 ./karac doctor                          # check cc, git, arduino-cli
 ./karac init --template=greenhouse      # scaffold starter main.kr
-./karac check --json examples/irigasi_ai.kr
+./karac outline --json examples/greenhouse_compound.kr
+./karac check --strict --json examples/factory_multi_action.kr
 ./karac fmt --check examples/factory_bme280.kr
 ./karac sim --json examples/factory_bme280.kr
-./karac graph examples/irigasi_ai.kr    # emit Mermaid flowchart
-./karac emit-ino examples/factory_bme280.kr # emit ESP32 sketch (BME280 + PWM)
+./karac graph examples/irigasi_ai.kr    # Mermaid flowchart
+./karac emit-ino --header examples/factory_multi_action.kr > kara_rules.h
+./karac emit-st examples/greenhouse_compound.kr > app.st
 ./karac build examples/irigasi_ai.kr -o irigasi
-
-./irigasi 20 0.92                       # dry soil, high conf -> pompa.on(for:90s)
-./irigasi 20 0.60                       # dry soil, low conf  -> ALERT
-./irigasi 20 0.92 --json --loop 3       # JSON telemetry with zscore
-./irigasi err                           # sensor failure -> FAILSAFE
 ```
 
 ## Diagnostics
