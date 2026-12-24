@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/karawangdev/kara/actions/workflows/ci.yml/badge.svg)](https://github.com/karawangdev/kara/actions/workflows/ci.yml)
 
-A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99** and **Arduino/ESP32 (`.ino`)** (`karac v0.7.0`).
+A lightweight, offline-first programming language for **industrial automation, agriculture, and edge AI**, transpiling directly to standalone **C99** and **Arduino/ESP32 (`.ino`)** (`karac v0.8.0`).
 
 > **AI-Friendly:** Compact references in [`llms.txt`](llms.txt) and [`SKILL.md`](SKILL.md), plus `karac check --json` (with actionable `hint`) and `karac sim --json`.
 
@@ -18,7 +18,8 @@ A lightweight, offline-first programming language for **industrial automation, a
 - **Edge AI `schema` + `ai_decide`** confidence gate (`min_confidence`).
 - **Built-in `failsafe` blocks** for sensor timeout / error safety.
 - **Hardware-in-the-Loop Simulator (`karac sim [--json]`)** with operator-aware hysteresis (`<`, `<=`, `>`, `>=`), anti-chattering, and Z-score anomaly detection.
-- **AI-Ready Tooling** — `karac check --json` (`K000`–`K005` + `hint`), `karac sim --json`, `karac fmt [--check|--stdout]`, and `karac doctor`.
+- **AI-Ready Tooling** — `karac outline [--json]`, `karac check --json` (`K000`–`K005` + `hint`), `karac sim --json`, `karac fmt [--check|--stdout]`, and `karac doctor`.
+- **Compound Conditions & Comments** — `if suhu > 35C && lembab > 75%` (both sensors unit-checked with `K002`/`K003` and wired into `karac graph`) plus `/* ... */` block comments.
 - **Multi-Target Exporter (`emit-c`, `emit-ino`, `build`)** — supports **GPIO**, **DHT22**, **BME280 (I2C)**, **Modbus RS485 (`ModbusMaster.h`)**, and **PWM actuators (`analogWrite`)** on Arduino/ESP32.
 - **Offline Blackbox Ring-Buffer** embedded in generated C99 binaries with `--json`, `--csv`, and `--loop N` telemetry modes.
 - **Mermaid Topology Generator (`karac graph`)** — `Sensor -> Rule -> AI Gate -> Actuator -> Failsafe`.
@@ -29,8 +30,8 @@ See [DESIGN.md](DESIGN.md) for the full language vision.
 ## Quick Start
 
 ```bash
-make                                    # builds ./karac (v0.7.0)
-make test                               # runs all 20 smoke tests
+make                                    # builds ./karac (v0.8.0)
+make test                               # runs all 23 smoke tests
 
 ./karac doctor                          # check cc, git, arduino-cli
 ./karac init --template=greenhouse      # scaffold starter main.kr

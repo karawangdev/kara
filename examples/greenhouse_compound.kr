@@ -1,0 +1,18 @@
+/* Multi-sensor compound rule example (Kara v0.8.0) */
+unit Celsius
+unit Percent
+
+sensor suhu: Celsius @ bme280(addr: 0x76)
+sensor lembab: Percent @ dht22(pin: 4)
+actuator kipas: pwm @ gpio(pin: 16)
+
+rule ventilasi_cerdas every 15s {
+    hysteresis 30
+    if suhu > 35C && lembab > 75% {
+        kipas.on(for: 120s)
+    } else {
+        kipas.off()
+    }
+} failsafe {
+    kipas.off()
+}

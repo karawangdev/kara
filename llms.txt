@@ -1,11 +1,12 @@
-# Kara (.kr) v0.7.0 — AI Reference
+# Kara (.kr) v0.8.0 — AI Reference
 
 > Offline-first DSL for industrial automation, agriculture, and edge AI.
 > Compiles to standalone **C99** native binaries or **Arduino/ESP32 (`.ino`)** sketches via `karac`.
 
 ## CLI
 - `karac init --template=irigasi|greenhouse|plc-factory` — scaffold `main.kr`
-- `karac check [--json] <file.kr>` — validate syntax, units & AI schemas (`K001`–`K005` + `hint`)
+- `karac outline [--json] <file.kr>` — compact declaration map (`units`, `sensors`, `actuators`, `schemas`, `rules`)
+- `karac check [--json] <file.kr>` — validate syntax, units & AI schemas (`K001`–`K005` + `hint`), supports `&&`/`||` compound conditions & `/* ... */` comments
 - `karac sim [--json] <file.kr>` — HIL simulation with hysteresis, Z-score anomaly & failsafe
 - `karac fmt [--check|--stdout] <file.kr>` — canonical 4-space formatter
 - `karac graph <file.kr>` — emit Mermaid `flowchart LR` topology

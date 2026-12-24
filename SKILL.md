@@ -1,6 +1,6 @@
 ---
 name: kara-lang
-description: Write, validate, simulate, format, and transpile Kara (.kr) industrial/IoT rules with karac v0.7.0.
+description: Write, validate, simulate, format, and transpile Kara (.kr) industrial/IoT rules with karac v0.8.0.
 ---
 
 # Kara (.kr) Coding Skill
@@ -8,7 +8,7 @@ description: Write, validate, simulate, format, and transpile Kara (.kr) industr
 Read `llms.txt` for the unit table and hardware specs.
 
 ## 1-Turn Agent Loop
-1. Write clean `.kr` with explicit `unit`, `sensor`, `actuator`, `rule`, and `failsafe`.
+1. Inspect cheaply with `karac outline --json file.kr`; write clean `.kr` with explicit `unit`, `sensor`, `actuator`, `rule` (supports `&&`/`||` compound conditions), and `failsafe`.
 2. Validate with structured diagnostics:
    ```sh
    karac check --json path/to/file.kr

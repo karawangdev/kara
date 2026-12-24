@@ -37,6 +37,12 @@ typedef struct {
     char op[4];
     double threshold;
     char threshold_unit[MAX_NAME];
+    bool has_cond2;
+    char logic_op[4];          /* "&&" or "||" */
+    char sensor2_name[MAX_NAME];
+    char op2[4];
+    double threshold2;
+    char threshold2_unit[MAX_NAME];
     bool has_hysteresis;
     double off_threshold;
     bool has_ai_gate;
@@ -178,10 +184,19 @@ static int parse_file(const char *path, Program *p) {
     int line_no = 0;
     Rule *cur_rule = NULL;
     bool in_failsafe = false;
+    bool in_block_comment = false;
 
     while (fgets(line, sizeof(line), f)) {
         line_no++;
         trim(line);
+        if (in_block_comment) {
+            if (strstr(line, "*/")) in_block_comment = false;
+            continue;
+        }
+        if (line[0] == '/' && line[1] == '*') {
+            if (!strstr(line + 2, "*/")) in_block_comment = true;
+            continue;
+        }
         if (line[0] == '\0' || (line[0] == '/' && line[1] == '/')) continue;
 
         if (strncmp(line, "unit ", 5) == 0) {
@@ -261,7 +276,10 @@ static int parse_file(const char *path, Program *p) {
             in_failsafe = true;
         } else if (cur_rule && strncmp(line, "if ", 3) == 0) {
             char sname[MAX_NAME], op[4], val_str[32];
-            if (sscanf(line + 3, "%63s %3s %31s", sname, op, val_str) == 3) {
+            char lop[4] = {0}, s2name[MAX_NAME] = {0}, op2[4] = {0}, val2_str[32] = {0};
+            int n = sscanf(line + 3, "%63s %3s %31s %3s %63s %3s %31s",
+                           sname, op, val_str, lop, s2name, op2, val2_str);
+            if (n >= 3) {
                 const Sensor *s = find_sensor(p, sname);
                 if (!s) {
                     char msg[256];
@@ -283,6 +301,33 @@ static int parse_file(const char *path, Program *p) {
                     emit_diag("K003", path, line_no, msg);
                     fclose(f);
                     return 1;
+                }
+                if (n >= 7 && (strcmp(lop, "&&") == 0 || strcmp(lop, "||") == 0)) {
+                    const Sensor *s2 = find_sensor(p, s2name);
+                    if (!s2) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg), "unknown sensor '%s'", s2name);
+                        emit_diag("K002", path, line_no, msg);
+                        fclose(f);
+                        return 1;
+                    }
+                    char *endp2 = NULL;
+                    double th2 = strtod(val2_str, &endp2);
+                    const char *u2 = suffix_to_unit(endp2, s2->unit);
+                    if (strcmp(u2, s2->unit) != 0) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg), "unit mismatch for sensor '%s' (expected %s, got %s)",
+                                 s2name, s2->unit, u2);
+                        emit_diag("K003", path, line_no, msg);
+                        fclose(f);
+                        return 1;
+                    }
+                    cur_rule->has_cond2 = true;
+                    strncpy(cur_rule->logic_op, lop, sizeof(cur_rule->logic_op) - 1);
+                    strncpy(cur_rule->sensor2_name, s2name, MAX_NAME - 1);
+                    strncpy(cur_rule->op2, op2, sizeof(cur_rule->op2) - 1);
+                    cur_rule->threshold2 = th2;
+                    strncpy(cur_rule->threshold2_unit, u2, MAX_NAME - 1);
                 }
             }
         } else if (cur_rule && strstr(line, ".on(")) {
@@ -376,7 +421,13 @@ static void emit_c(const Program *p, FILE *out) {
             fprintf(out, "        return 0;\n    }\n");
         }
 
-        fprintf(out, "    if (mock_val %s %.2f) action = \"%s.on(for:%ds)\";\n", r->op, r->threshold, r->on_actuator, r->duration_s);
+        if (r->has_cond2) {
+            fprintf(out, "    if (mock_val %s %.2f %s mock_val %s %.2f) action = \"%s.on(for:%ds)\";\n",
+                    r->op, r->threshold, r->logic_op, r->op2, r->threshold2, r->on_actuator, r->duration_s);
+        } else {
+            fprintf(out, "    if (mock_val %s %.2f) action = \"%s.on(for:%ds)\";\n",
+                    r->op, r->threshold, r->on_actuator, r->duration_s);
+        }
         fprintf(out, "    else action = \"%s.off()\";\n", r->off_actuator);
         fprintf(out, "    if (json_mode) printf(\"{\\\"rule\\\":\\\"%s\\\",\\\"sensor\\\":\\\"%s\\\",\\\"value\\\":%%.1f,\\\"unit\\\":\\\"%s\\\",\\\"confidence\\\":%%.2f,\\\"zscore\\\":%%.2f,\\\"status\\\":\\\"ok\\\",\\\"action\\\":\\\"%%s\\\"}\\n\", mock_val, confidence, z, action);\n", r->name, r->sensor_name, r->threshold_unit);
         fprintf(out, "    else if (csv_mode) printf(\"%s,%s,%%.1f,%%.2f,ok,%%s\\n\", mock_val, confidence, action);\n", r->name, r->sensor_name);
@@ -470,6 +521,10 @@ static void emit_graph(const Program *p, FILE *out) {
         const Rule *r = &p->rules[i];
         fprintf(out, "    S_%s[\"Sensor: %s (%s)\"] --> R_%s{\"Rule: %s\"}\n",
                 r->sensor_name, r->sensor_name, r->threshold_unit, r->name, r->name);
+        if (r->has_cond2) {
+            fprintf(out, "    S_%s[\"Sensor: %s (%s)\"] --> R_%s\n",
+                    r->sensor2_name, r->sensor2_name, r->threshold2_unit, r->name);
+        }
         if (r->has_ai_gate) {
             fprintf(out, "    R_%s --> AI_%s[\"AI Gate: %s >= %.2f\"]\n",
                     r->name, r->name, r->schema_name, r->min_confidence);
@@ -625,6 +680,64 @@ static int run_fmt(const char *path, bool check_only, bool to_stdout) {
     return 0;
 }
 
+static void emit_outline(const Program *p, const char *path, bool as_json) {
+    if (as_json) {
+        fputs("{\"file\":", stdout);
+        write_json_str(stdout, path);
+        fputs(",\"units\":[", stdout);
+        for (int i = 0; i < p->unit_count; i++) {
+            if (i > 0) fputc(',', stdout);
+            write_json_str(stdout, p->units[i].name);
+        }
+        fputs("],\"sensors\":[", stdout);
+        for (int i = 0; i < p->sensor_count; i++) {
+            if (i > 0) fputc(',', stdout);
+            fputs("{\"name\":", stdout);
+            write_json_str(stdout, p->sensors[i].name);
+            fputs(",\"unit\":", stdout);
+            write_json_str(stdout, p->sensors[i].unit);
+            fputs(",\"spec\":", stdout);
+            write_json_str(stdout, p->sensors[i].spec);
+            fputc('}', stdout);
+        }
+        fputs("],\"actuators\":[", stdout);
+        for (int i = 0; i < p->actuator_count; i++) {
+            if (i > 0) fputc(',', stdout);
+            fputs("{\"name\":", stdout);
+            write_json_str(stdout, p->actuators[i].name);
+            fputs(",\"kind\":", stdout);
+            write_json_str(stdout, p->actuators[i].kind);
+            fputc('}', stdout);
+        }
+        fputs("],\"schemas\":[", stdout);
+        for (int i = 0; i < p->schema_count; i++) {
+            if (i > 0) fputc(',', stdout);
+            write_json_str(stdout, p->schemas[i].name);
+        }
+        fputs("],\"rules\":[", stdout);
+        for (int i = 0; i < p->rule_count; i++) {
+            const Rule *r = &p->rules[i];
+            if (i > 0) fputc(',', stdout);
+            fputs("{\"name\":", stdout);
+            write_json_str(stdout, r->name);
+            fputs(",\"every\":", stdout);
+            write_json_str(stdout, r->interval);
+            fputs(",\"sensor\":", stdout);
+            write_json_str(stdout, r->sensor_name);
+            fprintf(stdout, ",\"compound\":%s,\"failsafe\":%s}",
+                    r->has_cond2 ? "true" : "false", r->has_failsafe ? "true" : "false");
+        }
+        fputs("]}\n", stdout);
+        return;
+    }
+    printf("file: %s\n", path);
+    for (int i = 0; i < p->unit_count; i++) printf("unit %s\n", p->units[i].name);
+    for (int i = 0; i < p->sensor_count; i++) printf("sensor %s: %s @ %s\n", p->sensors[i].name, p->sensors[i].unit, p->sensors[i].spec);
+    for (int i = 0; i < p->actuator_count; i++) printf("actuator %s: %s @ %s\n", p->actuators[i].name, p->actuators[i].kind, p->actuators[i].spec);
+    for (int i = 0; i < p->schema_count; i++) printf("schema %s\n", p->schemas[i].name);
+    for (int i = 0; i < p->rule_count; i++) printf("rule %s every %s\n", p->rules[i].name, p->rules[i].interval);
+}
+
 static int run_init(const char *tmpl) {
     const char *fname = "main.kr";
     FILE *f = fopen(fname, "w");
@@ -646,11 +759,12 @@ static int run_init(const char *tmpl) {
 
 int main(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        printf("karac v0.7.0 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
+        printf("karac v0.8.0 - Kara (.kr) -> C99 / Arduino / ESP32 compiler\n\n");
         printf("Usage:\n");
         printf("  karac doctor                           Check local toolchain (cc, git, arduino-cli)\n");
         printf("  karac init --template=<name>           Create starter (irigasi, greenhouse, plc-factory)\n");
         printf("  karac fmt [--check|--stdout] <file.kr> Format .kr source canonically\n");
+        printf("  karac outline [--json] <file.kr>       Print compact declaration summary\n");
         printf("  karac check [--json] <file.kr>         Validate syntax, units & AI schemas\n");
         printf("  karac sim [--json] <file.kr>           Run hardware-in-the-loop simulation\n");
         printf("  karac graph <file.kr>                  Emit Mermaid flowchart topology\n");
@@ -662,7 +776,7 @@ int main(int argc, char **argv) {
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-v") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("karac 0.7.0\n");
+        printf("karac 0.8.0\n");
         return 0;
     }
     if (strcmp(cmd, "doctor") == 0) {
@@ -705,7 +819,10 @@ int main(int argc, char **argv) {
     memset(&prog, 0, sizeof(prog));
     if (parse_file(input, &prog) != 0) return 1;
 
-    if (strcmp(cmd, "check") == 0) {
+    if (strcmp(cmd, "outline") == 0) {
+        emit_outline(&prog, input, g_json_mode);
+        return 0;
+    } else if (strcmp(cmd, "check") == 0) {
         if (g_json_mode) {
             fputs("{\"ok\":true,\"file\":", stdout);
             write_json_str(stdout, input);
