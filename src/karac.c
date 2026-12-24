@@ -189,6 +189,7 @@ static const char *hint_for_code(const char *code) {
     if (strcmp(code, "K005") == 0) return "declare the schema with 'schema <Name>' before using it in ai_decide";
     if (strcmp(code, "K006") == 0) return "assign a unique GPIO pin to each sensor and actuator";
     if (strcmp(code, "K007") == 0) return "add a '} failsafe { <actuator>.off() }' block to every rule when using --strict";
+    if (strcmp(code, "K008") == 0) return "remove the unused declaration or reference it inside a rule";
     return "check Kara syntax";
 }
 
@@ -1152,12 +1153,64 @@ int main(int argc, char **argv) {
         emit_outline(&prog, input, g_json_mode);
         return 0;
     } else if (strcmp(cmd, "check") == 0) {
+        char warn_names[MAX_ITEMS * 2][MAX_NAME];
+        char warn_kinds[MAX_ITEMS * 2][16];
+        int warn_count = 0;
+        for (int i = 0; i < prog.sensor_count; i++) {
+            bool used = false;
+            for (int r = 0; r < prog.rule_count; r++) {
+                if (strcmp(prog.rules[r].sensor_name, prog.sensors[i].name) == 0 ||
+                    strcmp(prog.rules[r].sensor2_name, prog.sensors[i].name) == 0) {
+                    used = true;
+                    break;
+                }
+            }
+            if (!used && warn_count < MAX_ITEMS * 2) {
+                strncpy(warn_names[warn_count], prog.sensors[i].name, MAX_NAME - 1);
+                strncpy(warn_kinds[warn_count], "sensor", 15);
+                warn_count++;
+            }
+        }
+        for (int i = 0; i < prog.actuator_count; i++) {
+            bool used = false;
+            for (int r = 0; r < prog.rule_count; r++) {
+                Rule *rl = &prog.rules[r];
+                if (strcmp(rl->on_actuator, prog.actuators[i].name) == 0 ||
+                    strcmp(rl->off_actuator, prog.actuators[i].name) == 0 ||
+                    strcmp(rl->failsafe_actuator, prog.actuators[i].name) == 0) {
+                    used = true;
+                }
+                for (int a = 0; a < rl->on_cnt; a++) if (strcmp(rl->on_acts[a], prog.actuators[i].name) == 0) used = true;
+                for (int a = 0; a < rl->off_cnt; a++) if (strcmp(rl->off_acts[a], prog.actuators[i].name) == 0) used = true;
+                for (int a = 0; a < rl->fs_cnt; a++) if (strcmp(rl->fs_acts[a], prog.actuators[i].name) == 0) used = true;
+                if (used) break;
+            }
+            if (!used && warn_count < MAX_ITEMS * 2) {
+                strncpy(warn_names[warn_count], prog.actuators[i].name, MAX_NAME - 1);
+                strncpy(warn_kinds[warn_count], "actuator", 15);
+                warn_count++;
+            }
+        }
         if (g_json_mode) {
             fputs("{\"ok\":true,\"file\":", stdout);
             write_json_str(stdout, input);
-            fprintf(stdout, ",\"units\":%d,\"sensors\":%d,\"actuators\":%d,\"schemas\":%d,\"rules\":%d,\"diagnostics\":[]}\n",
+            fprintf(stdout, ",\"units\":%d,\"sensors\":%d,\"actuators\":%d,\"schemas\":%d,\"rules\":%d,\"diagnostics\":[],\"warnings\":[",
                     prog.unit_count, prog.sensor_count, prog.actuator_count, prog.schema_count, prog.rule_count);
+            for (int w = 0; w < warn_count; w++) {
+                char wmsg[256];
+                snprintf(wmsg, sizeof(wmsg), "unused %s '%s'", warn_kinds[w], warn_names[w]);
+                if (w > 0) fputc(',', stdout);
+                fputs("{\"code\":\"K008\",\"severity\":\"warning\",\"message\":", stdout);
+                write_json_str(stdout, wmsg);
+                fputs(",\"hint\":", stdout);
+                write_json_str(stdout, hint_for_code("K008"));
+                fputc('}', stdout);
+            }
+            fputs("]}\n", stdout);
         } else {
+            for (int w = 0; w < warn_count; w++) {
+                fprintf(stderr, "warning[K008] %s: unused %s '%s'\n", input, warn_kinds[w], warn_names[w]);
+            }
             printf("OK: %s (%d units, %d sensors, %d actuators, %d schemas, %d rules)\n",
                    input, prog.unit_count, prog.sensor_count, prog.actuator_count, prog.schema_count, prog.rule_count);
         }

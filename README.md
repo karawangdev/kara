@@ -97,6 +97,20 @@ make test                               # runs all 34 smoke tests
 | `K005` | Undeclared schema in `ai_decide` |
 | `K006` | Duplicate GPIO pin conflict across sensors/actuators |
 | `K007` | Missing `failsafe` block on rule (with `--strict`) |
+| `K008` | Unused sensor or actuator declaration (warning) |
+
+## Topology Visualization
+
+Generated directly by `karac graph examples/irigasi_ai.kr`:
+
+```mermaid
+flowchart LR
+    S_tanah["Sensor: tanah (Percent)"] --> R_irigasi_ai{"Rule: irigasi_ai"}
+    R_irigasi_ai --> AI_irigasi_ai["AI Gate: Diagnosa >= 0.85"]
+    AI_irigasi_ai -->|OK| A_pompa["Actuator: pompa"]
+    AI_irigasi_ai -->|Low Conf| AL_irigasi_ai["ALERT: Manual Check"]
+    R_irigasi_ai -.->|Sensor Error| FS_irigasi_ai["FAILSAFE: pompa.off()"]
+```
 
 ## License
 

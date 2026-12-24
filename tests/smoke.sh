@@ -205,7 +205,7 @@ test "$SRC" -eq 0
 ./karac check --strict examples/factory_multi_action.kr | grep -q "OK:"
 rm -f /tmp/k_nofs.kr
 
-echo "[34/34] Testing per-actuator timers in kara_rules.h (C++ compatible)..."
+echo "[34/35] Testing per-actuator timers in kara_rules.h (C++ compatible)..."
 ./karac emit-ino --header examples/factory_multi_action.kr > /tmp/kara_ma.h
 cat << 'EOF' > /tmp/test_ma.cpp
 #include <cassert>
@@ -228,4 +228,24 @@ EOF
 c++ -O2 -Wall -Wextra /tmp/test_ma.cpp -o /tmp/test_ma && /tmp/test_ma
 rm -f /tmp/kara_ma.h /tmp/test_ma.cpp /tmp/test_ma
 
-echo "All 34 Kara v1.1.1 smoke tests passed!"
+echo "[35/35] Testing K008 unused sensor/actuator warning..."
+cat << 'EOF' > /tmp/k_unused.kr
+unit Percent
+sensor tanah: Percent @ gpio(pin: 34)
+sensor cadangan: Percent @ gpio(pin: 35)
+actuator pompa: relay @ gpio(pin: 26)
+rule r1 every 10s {
+    if tanah < 30% {
+        pompa.on(for: 30s)
+    } else {
+        pompa.off()
+    }
+} failsafe {
+    pompa.off()
+}
+EOF
+./karac check /tmp/k_unused.kr 2>&1 | grep -q "warning\[K008\].*cadangan"
+./karac check --json /tmp/k_unused.kr | grep -q '"code":"K008"'
+rm -f /tmp/k_unused.kr
+
+echo "All 35 Kara smoke tests passed!"
