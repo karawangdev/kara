@@ -228,7 +228,7 @@ EOF
 c++ -O2 -Wall -Wextra /tmp/test_ma.cpp -o /tmp/test_ma && /tmp/test_ma
 rm -f /tmp/kara_ma.h /tmp/test_ma.cpp /tmp/test_ma
 
-echo "[35/35] Testing K008 unused sensor/actuator warning..."
+echo "[35/36] Testing K008 unused sensor/actuator warning..."
 cat << 'EOF' > /tmp/k_unused.kr
 unit Percent
 sensor tanah: Percent @ gpio(pin: 34)
@@ -248,4 +248,7 @@ EOF
 ./karac check --json /tmp/k_unused.kr | grep -q '"code":"K008"'
 rm -f /tmp/k_unused.kr
 
-echo "All 35 Kara smoke tests passed!"
+echo "[36/36] Testing schedule window in examples/greenhouse_schedule.kr..."
+./karac check --strict examples/greenhouse_schedule.kr | grep -q "OK:"
+
+echo "All 36 Kara smoke tests passed!"

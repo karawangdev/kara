@@ -50,6 +50,11 @@ typedef struct {
     char threshold2_unit[MAX_NAME];
     bool has_hysteresis;
     double off_threshold;
+    bool has_schedule;
+    int sched_start_h;
+    int sched_start_m;
+    int sched_end_h;
+    int sched_end_m;
     bool has_ai_gate;
     double min_confidence;
     char schema_name[MAX_NAME];
@@ -355,6 +360,17 @@ static int parse_file(const char *path, Program *p) {
         } else if (cur_rule && strncmp(line, "hysteresis ", 11) == 0) {
             cur_rule->has_hysteresis = true;
             cur_rule->off_threshold = atof(line + 11);
+        } else if (cur_rule && strncmp(line, "schedule ", 9) == 0) {
+            int sh = 0, sm = 0, eh = 0, em = 0;
+            if (sscanf(line + 9, "%d:%d-%d:%d", &sh, &sm, &eh, &em) == 4 &&
+                sh >= 0 && sh <= 23 && sm >= 0 && sm <= 59 &&
+                eh >= 0 && eh <= 23 && em >= 0 && em <= 59) {
+                cur_rule->has_schedule = true;
+                cur_rule->sched_start_h = sh;
+                cur_rule->sched_start_m = sm;
+                cur_rule->sched_end_h = eh;
+                cur_rule->sched_end_m = em;
+            }
         } else if (cur_rule && strncmp(line, "ai_decide ", 10) == 0) {
             char sname[MAX_NAME];
             double min_c = 0.80;

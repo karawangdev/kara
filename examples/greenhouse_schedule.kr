@@ -1,0 +1,22 @@
+unit Celsius
+unit Percent
+
+sensor suhu: Celsius @ bme280(addr: 0x76)
+sensor lembab: Percent @ dht22(pin: 4)
+actuator misting: relay @ gpio(pin: 16)
+actuator kipas: pwm @ gpio(pin: 17)
+
+rule greenhouse_siang every 15s {
+    schedule 06:00-18:00
+    hysteresis 30
+    if suhu > 34C && lembab < 65% {
+        misting.on(for: 60s)
+        kipas.on(for: 120s)
+    } else {
+        misting.off()
+        kipas.off()
+    }
+} failsafe {
+    misting.off()
+    kipas.off()
+}
