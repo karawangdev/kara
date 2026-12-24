@@ -1,4 +1,4 @@
-# Kara (.kr) v1.0.0 — AI Reference
+# Kara (.kr) v1.1.0 — AI Reference
 
 > Offline-first DSL for industrial automation, agriculture, and edge AI.
 > Compiles to standalone **C99**, **Arduino/ESP32 (`.ino`)**, or **IEC 61131-3 PLC Structured Text (`.st`)** via `karac`.
@@ -6,7 +6,7 @@
 ## CLI
 - `karac init --template=irigasi|greenhouse|plc-factory` — scaffold `main.kr`
 - `karac outline [--json] <file.kr>` — compact declaration map (`units`, `sensors`, `actuators`, `schemas`, `rules`)
-- `karac check [--json] <file.kr>` — validate syntax, units & AI schemas (`K001`–`K005` + `hint`), supports `&&`/`||` compound conditions & `/* ... */` comments
+- `karac check [--json] [--strict] <file.kr>` — validate syntax, units & AI schemas (`K001`–`K007` + `hint`), supports multi-action rules, `&&`/`||` compound conditions & `/* ... */` comments
 - `karac sim [--json] <file.kr>` — HIL simulation with hysteresis, Z-score anomaly & failsafe
 - `karac fmt [--check|--stdout] <file.kr>` — canonical 4-space formatter
 - `karac graph <file.kr>` — emit Mermaid `flowchart LR` topology
@@ -31,6 +31,7 @@
 - `K004` unknown actuator in rule/failsafe
 - `K005` undeclared schema in `ai_decide`
 - `K006` duplicate GPIO pin conflict across sensors/actuators
+- `K007` missing `failsafe` block when `--strict` is enabled
 
 ## Minimal Example
 ```kara

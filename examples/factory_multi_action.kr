@@ -1,0 +1,20 @@
+/* Multi-action industrial safety rule (Kara v1.1.0) */
+unit Bar
+unit Second
+
+sensor tekanan: Bar @ modbus(addr: 2, reg: 0x10)
+actuator katup: relay @ gpio(pin: 22)
+actuator alarm: relay @ gpio(pin: 23)
+
+rule pengaman_tangki every 5s {
+    if tekanan > 8bar {
+        katup.on(for: 30s)
+        alarm.on(for: 10s)
+    } else {
+        katup.off()
+        alarm.off()
+    }
+} failsafe {
+    katup.off()
+    alarm.off()
+}

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define MAX_ITEMS 64
+#define MAX_ACTIONS 8
 #define MAX_NAME 64
 
 typedef struct {
@@ -56,6 +57,14 @@ typedef struct {
     char off_actuator[MAX_NAME];
     char failsafe_actuator[MAX_NAME];
     int duration_s;
+    char on_acts[MAX_ACTIONS][MAX_NAME];
+    int on_durs[MAX_ACTIONS];
+    int on_cnt;
+    char off_acts[MAX_ACTIONS][MAX_NAME];
+    int off_cnt;
+    char fs_acts[MAX_ACTIONS][MAX_NAME];
+    int fs_cnt;
+    int line_no;
     bool has_failsafe;
 } Rule;
 
@@ -179,6 +188,7 @@ static const char *hint_for_code(const char *code) {
     if (strcmp(code, "K004") == 0) return "declare the actuator with 'actuator <name>: relay|pwm @ gpio(pin: N)' before using it";
     if (strcmp(code, "K005") == 0) return "declare the schema with 'schema <Name>' before using it in ai_decide";
     if (strcmp(code, "K006") == 0) return "assign a unique GPIO pin to each sensor and actuator";
+    if (strcmp(code, "K007") == 0) return "add a '} failsafe { <actuator>.off() }' block to every rule when using --strict";
     return "check Kara syntax";
 }
 
@@ -338,6 +348,7 @@ static int parse_file(const char *path, Program *p) {
                 memset(cur_rule, 0, sizeof(*cur_rule));
                 strncpy(cur_rule->name, name, MAX_NAME - 1);
                 strncpy(cur_rule->interval, interval, MAX_NAME - 1);
+                cur_rule->line_no = line_no;
                 in_failsafe = false;
             }
         } else if (cur_rule && strncmp(line, "hysteresis ", 11) == 0) {
@@ -429,8 +440,15 @@ static int parse_file(const char *path, Program *p) {
                     fclose(f);
                     return 1;
                 }
-                strncpy(cur_rule->on_actuator, aname, MAX_NAME - 1);
-                cur_rule->duration_s = dur;
+                if (!cur_rule->on_actuator[0]) {
+                    strncpy(cur_rule->on_actuator, aname, MAX_NAME - 1);
+                    cur_rule->duration_s = dur;
+                }
+                if (cur_rule->on_cnt < MAX_ACTIONS) {
+                    strncpy(cur_rule->on_acts[cur_rule->on_cnt], aname, MAX_NAME - 1);
+                    cur_rule->on_durs[cur_rule->on_cnt] = dur;
+                    cur_rule->on_cnt++;
+                }
             }
         } else if (cur_rule && strstr(line, ".off()")) {
             char aname[MAX_NAME];
@@ -444,9 +462,15 @@ static int parse_file(const char *path, Program *p) {
                     return 1;
                 }
                 if (in_failsafe) {
-                    strncpy(cur_rule->failsafe_actuator, aname, MAX_NAME - 1);
+                    if (!cur_rule->failsafe_actuator[0])
+                        strncpy(cur_rule->failsafe_actuator, aname, MAX_NAME - 1);
+                    if (cur_rule->fs_cnt < MAX_ACTIONS)
+                        strncpy(cur_rule->fs_acts[cur_rule->fs_cnt++], aname, MAX_NAME - 1);
                 } else {
-                    strncpy(cur_rule->off_actuator, aname, MAX_NAME - 1);
+                    if (!cur_rule->off_actuator[0])
+                        strncpy(cur_rule->off_actuator, aname, MAX_NAME - 1);
+                    if (cur_rule->off_cnt < MAX_ACTIONS)
+                        strncpy(cur_rule->off_acts[cur_rule->off_cnt++], aname, MAX_NAME - 1);
                 }
             }
         }
@@ -609,7 +633,15 @@ static void emit_ino(const Program *p, FILE *out) {
         if (s2) emit_sensor_read_ino(out, s2, "val2", "ok2");
 
         fprintf(out, "    if (!ok1%s) {\n", s2 ? " || !ok2" : "");
-        if (fs_name[0]) {
+        if (r->fs_cnt > 0) {
+            for (int a = 0; a < r->fs_cnt; a++) {
+                const Actuator *fa = find_actuator(p, r->fs_acts[a]);
+                bool fpwm = fa && strcmp(fa->kind, "pwm") == 0;
+                fprintf(out, "      state_%s = false;\n", r->fs_acts[a]);
+                fprintf(out, "      %s(PIN_%s, %s); // FAILSAFE\n",
+                        fpwm ? "analogWrite" : "digitalWrite", r->fs_acts[a], fpwm ? "0" : "LOW");
+            }
+        } else if (fs_name[0]) {
             fprintf(out, "      state_%s = false;\n", fs_name);
             fprintf(out, "      %s(PIN_%s, %s); // FAILSAFE\n",
                     is_pwm ? "analogWrite" : "digitalWrite", fs_name, is_pwm ? "0" : "LOW");
@@ -622,27 +654,41 @@ static void emit_ino(const Program *p, FILE *out) {
         } else {
             fprintf(out, "      if (val1 %s %.2f) {\n", r->op, r->threshold);
         }
-        fprintf(out, "        state_%s = true;\n", r->on_actuator);
-        if (r->duration_s > 0) {
-            fprintf(out, "        offAt_%s = now + %luUL;\n", r->on_actuator, (unsigned long)r->duration_s * 1000UL);
+        for (int a = 0; a < r->on_cnt; a++) {
+            fprintf(out, "        state_%s = true;\n", r->on_acts[a]);
+            if (r->on_durs[a] > 0) {
+                fprintf(out, "        offAt_%s = now + %luUL;\n", r->on_acts[a], (unsigned long)r->on_durs[a] * 1000UL);
+            }
         }
         if (r->has_hysteresis) {
             const char *off_cmp = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0) ? "<=" : ">=";
-            fprintf(out, "      } else if (val1 %s %.2f) {\n        state_%s = false; // hysteresis\n", off_cmp, r->off_threshold, r->on_actuator);
+            fprintf(out, "      } else if (val1 %s %.2f) {\n", off_cmp, r->off_threshold);
+            for (int a = 0; a < r->off_cnt; a++)
+                fprintf(out, "        state_%s = false; // hysteresis\n", r->off_acts[a]);
         } else {
-            fprintf(out, "      } else {\n        state_%s = false;\n", r->on_actuator);
+            fprintf(out, "      } else {\n");
+            for (int a = 0; a < r->off_cnt; a++)
+                fprintf(out, "        state_%s = false;\n", r->off_acts[a]);
         }
         fprintf(out, "      }\n");
-        fprintf(out, "      %s(PIN_%s, state_%s ? %s : %s);\n",
-                is_pwm ? "analogWrite" : "digitalWrite", r->on_actuator, r->on_actuator,
-                is_pwm ? "255" : "HIGH", is_pwm ? "0" : "LOW");
+        for (int a = 0; a < r->on_cnt; a++) {
+            const Actuator *oa = find_actuator(p, r->on_acts[a]);
+            bool opwm = oa && strcmp(oa->kind, "pwm") == 0;
+            fprintf(out, "      %s(PIN_%s, state_%s ? %s : %s);\n",
+                    opwm ? "analogWrite" : "digitalWrite", r->on_acts[a], r->on_acts[a],
+                    opwm ? "255" : "HIGH", opwm ? "0" : "LOW");
+        }
         fprintf(out, "      Serial.print(\"{\\\"rule\\\":\\\"%s\\\",\\\"value\\\":\"); Serial.print(val1); Serial.print(\",\\\"status\\\":\\\"ok\\\",\\\"on\\\":\"); Serial.print(state_%s ? \"true\" : \"false\"); Serial.println(\"}\");\n",
                 r->name, r->on_actuator);
         fprintf(out, "    }\n  }\n");
-        if (r->duration_s > 0) {
-            fprintf(out, "  if (state_%s && offAt_%s > 0 && now >= offAt_%s) { state_%s = false; offAt_%s = 0; %s(PIN_%s, %s); }\n",
-                    r->on_actuator, r->on_actuator, r->on_actuator, r->on_actuator, r->on_actuator,
-                    is_pwm ? "analogWrite" : "digitalWrite", r->on_actuator, is_pwm ? "0" : "LOW");
+        for (int a = 0; a < r->on_cnt; a++) {
+            if (r->on_durs[a] > 0) {
+                const Actuator *oa = find_actuator(p, r->on_acts[a]);
+                bool opwm = oa && strcmp(oa->kind, "pwm") == 0;
+                fprintf(out, "  if (state_%s && offAt_%s > 0 && now >= offAt_%s) { state_%s = false; offAt_%s = 0; %s(PIN_%s, %s); }\n",
+                        r->on_acts[a], r->on_acts[a], r->on_acts[a], r->on_acts[a], r->on_acts[a],
+                        opwm ? "analogWrite" : "digitalWrite", r->on_acts[a], opwm ? "0" : "LOW");
+            }
         }
     }
     fprintf(out, "}\n");
@@ -722,7 +768,12 @@ static void emit_st(const Program *p, FILE *out) {
         } else {
             fprintf(out, "IF NOT %s_ok THEN\n", r->sensor_name);
         }
-        if (fs[0]) fprintf(out, "    %s := FALSE; (* FAILSAFE *)\n", fs);
+        if (r->fs_cnt > 0) {
+            for (int a = 0; a < r->fs_cnt; a++)
+                fprintf(out, "    %s := FALSE; (* FAILSAFE *)\n", r->fs_acts[a]);
+        } else if (fs[0]) {
+            fprintf(out, "    %s := FALSE; (* FAILSAFE *)\n", fs);
+        }
         if (r->has_cond2) {
             const char *lop = strcmp(r->logic_op, "||") == 0 ? "OR" : "AND";
             fprintf(out, "ELSIF (%s %s %.2f) %s (%s %s %.2f) THEN\n",
@@ -731,14 +782,17 @@ static void emit_st(const Program *p, FILE *out) {
         } else {
             fprintf(out, "ELSIF %s %s %.2f THEN\n", r->sensor_name, st_op(r->op), r->threshold);
         }
-        if (r->on_actuator[0]) fprintf(out, "    %s := TRUE;\n", r->on_actuator);
+        for (int a = 0; a < r->on_cnt; a++)
+            fprintf(out, "    %s := TRUE;\n", r->on_acts[a]);
         if (r->has_hysteresis) {
             const char *off_cmp = (strcmp(r->op, ">") == 0 || strcmp(r->op, ">=") == 0) ? "<=" : ">=";
             fprintf(out, "ELSIF %s %s %.2f THEN\n", r->sensor_name, off_cmp, r->off_threshold);
-            if (r->off_actuator[0]) fprintf(out, "    %s := FALSE; (* hysteresis *)\n", r->off_actuator);
+            for (int a = 0; a < r->off_cnt; a++)
+                fprintf(out, "    %s := FALSE; (* hysteresis *)\n", r->off_acts[a]);
         } else {
             fprintf(out, "ELSE\n");
-            if (r->off_actuator[0]) fprintf(out, "    %s := FALSE;\n", r->off_actuator);
+            for (int a = 0; a < r->off_cnt; a++)
+                fprintf(out, "    %s := FALSE;\n", r->off_acts[a]);
         }
         fprintf(out, "END_IF;\n\n");
     }
@@ -1007,7 +1061,7 @@ int main(int argc, char **argv) {
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-v") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("karac 1.0.0\n");
+        printf("karac 1.1.0\n");
         return 0;
     }
     if (strcmp(cmd, "doctor") == 0) {
@@ -1035,10 +1089,12 @@ int main(int argc, char **argv) {
     }
 
     bool header_mode = false;
+    bool strict_mode = false;
     const char *input = NULL;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) g_json_mode = true;
         else if (strcmp(argv[i], "--header") == 0) header_mode = true;
+        else if (strcmp(argv[i], "--strict") == 0) strict_mode = true;
         else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) i++;
         else if (!input && argv[i][0] != '-') input = argv[i];
     }
@@ -1051,6 +1107,17 @@ int main(int argc, char **argv) {
     Program prog;
     memset(&prog, 0, sizeof(prog));
     if (parse_file(input, &prog) != 0) return 1;
+
+    if (strict_mode) {
+        for (int i = 0; i < prog.rule_count; i++) {
+            if (!prog.rules[i].has_failsafe) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "rule '%s' is missing required 'failsafe' block (--strict)", prog.rules[i].name);
+                emit_diag("K007", input, prog.rules[i].line_no, msg);
+                return 1;
+            }
+        }
+    }
 
     if (strcmp(cmd, "outline") == 0) {
         emit_outline(&prog, input, g_json_mode);
