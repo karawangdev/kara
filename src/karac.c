@@ -809,6 +809,10 @@ static void emit_st(const Program *p, FILE *out) {
         const Rule *r = &p->rules[i];
         const char *fs = r->failsafe_actuator[0] ? r->failsafe_actuator : r->off_actuator;
         fprintf(out, "(* Rule: %s every %s *)\n", r->name, r->interval);
+        if (r->has_schedule) {
+            fprintf(out, "(* Schedule window: %02d:%02d-%02d:%02d *)\n",
+                    r->sched_start_h, r->sched_start_m, r->sched_end_h, r->sched_end_m);
+        }
         if (r->has_cond2) {
             fprintf(out, "IF NOT (%s_ok AND %s_ok) THEN\n", r->sensor_name, r->sensor2_name);
         } else {
