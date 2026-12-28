@@ -4,6 +4,7 @@
   "description": "Syntax highlighting and language support for the Kara (.kr) industrial & IoT automation DSL by KarawangDev.",
   "version": "0.1.0",
   "publisher": "karawangdev",
+  "icon": "icon.png",
   "license": "AGPL-3.0",
   "homepage": "https://github.com/karawangdev/kara",
   "repository": {
