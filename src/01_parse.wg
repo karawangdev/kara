@@ -1,0 +1,603 @@
+// Kara (karac) v1.1.1 — 100% pure Wang (.wg) compiler for Kara (.kr)
+// Module 1: helpers, diagnostics, and parser (stored in a Wang map — zero C, zero globals)
+
+fn wg_fabs(x: f64) -> f64 {
+    let z: f64 = str_to_f64("0")
+    if x < z { return z - x }
+    return x
+}
+
+fn wg_sqrt(x: f64) -> f64 {
+    let z: f64 = str_to_f64("0")
+    let one: f64 = str_to_f64("1")
+    let half: f64 = str_to_f64("0.5")
+    if x <= z { return z }
+    var g: f64 = x
+    if g < one { g = one }
+    var i: i64 = 0
+    while i < 20 {
+        g = half * (g + (x / g))
+        i = i + 1
+    }
+    return g
+}
+
+fn fmt_i2(n: i64) -> str {
+    if n < 10 && n >= 0 { return "0" + i64_to_str(n) }
+    return i64_to_str(n)
+}
+
+fn fmt_hex_u(n: i64) -> str {
+    if n == 0 { return "0" }
+    let digits: str = "0123456789ABCDEF"
+    var v: i64 = n
+    var out: str = ""
+    while v > 0 {
+        let d: i64 = v % 16
+        out = str_slice(digits, d, d + 1) + out
+        v = v / 16
+    }
+    return out
+}
+
+fn fmt_f_dec(x: f64, dec: i64) -> str {
+    let z: f64 = str_to_f64("0")
+    var v: f64 = x
+    var neg: str = ""
+    if v < z { neg = "-"; v = z - v }
+    var s: str = f64_to_str(v)
+    let ei: i64 = str_index_of(s, "e")
+    if ei >= 0 || str_index_of(s, "E") >= 0 {
+        if dec == 1 { return neg + "0.0" }
+        return neg + "0.00"
+    }
+    let di: i64 = str_index_of(s, ".")
+    var ip: str = s
+    var fp: str = ""
+    if di >= 0 {
+        ip = str_slice(s, 0, di)
+        fp = str_slice(s, di + 1, str_len(s))
+    }
+    if str_len(ip) == 0 { ip = "0" }
+    while str_len(fp) < dec + 1 { fp = fp + "0" }
+    var carry: i64 = 0
+    if str_byte(fp, dec) >= 53 { carry = 1 }
+    var kept: str = str_slice(fp, 0, dec)
+    var ki: i64 = dec - 1
+    var new_fp: str = ""
+    while ki >= 0 {
+        var d: i64 = (str_byte(kept, ki) - 48) + carry
+        carry = 0
+        if d >= 10 { d = d - 10; carry = 1 }
+        new_fp = i64_to_str(d) + new_fp
+        ki = ki - 1
+    }
+    var iv: i64 = str_to_i64(ip) + carry
+    return neg + i64_to_str(iv) + "." + new_fp
+}
+
+fn fmt_f1(x: f64) -> str {
+    return fmt_f_dec(x, 1)
+}
+
+fn fmt_f2(x: f64) -> str {
+    return fmt_f_dec(x, 2)
+}
+
+fn jstr(s: str) -> str {
+    return "\"" + json_escape(s) + "\""
+}
+
+fn is_ws(b: i64) -> i64 {
+    if b == 32 || b == 9 || b == 13 || b == 10 { return 1 }
+    return 0
+}
+
+fn is_digit(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return 1 }
+    return 0
+}
+
+fn is_num_ch(b: i64) -> i64 {
+    if is_digit(b) == 1 || b == 46 || b == 45 { return 1 }
+    return 0
+}
+
+fn hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    return -1
+}
+
+fn parse_int_auto(s_in: str, fallback: i64) -> i64 {
+    let s: str = str_trim(s_in)
+    let n: i64 = str_len(s)
+    if n == 0 { return fallback }
+    var i: i64 = 0
+    var neg: i64 = 1
+    if str_byte(s, 0) == 45 { neg = -1; i = 1 }
+    if i + 1 < n && str_byte(s, i) == 48 && (str_byte(s, i + 1) == 120 || str_byte(s, i + 1) == 88) {
+        i = i + 2
+        var val: i64 = 0
+        var got: i64 = 0
+        while i < n {
+            let hv: i64 = hex_val(str_byte(s, i))
+            if hv < 0 { break }
+            val = val * 16 + hv
+            got = 1
+            i = i + 1
+        }
+        if got == 0 { return fallback }
+        return val * neg
+    }
+    var val2: i64 = 0
+    var got2: i64 = 0
+    while i < n {
+        let b: i64 = str_byte(s, i)
+        if is_digit(b) == 0 { break }
+        val2 = val2 * 10 + (b - 48)
+        got2 = 1
+        i = i + 1
+    }
+    if got2 == 0 { return fallback }
+    return val2 * neg
+}
+
+fn parse_int_field(spec: str, key: str, fallback: i64) -> i64 {
+    let idx: i64 = str_index_of(spec, key)
+    if idx < 0 { return fallback }
+    let rest: str = str_slice(spec, idx + str_len(key), str_len(spec))
+    return parse_int_auto(rest, fallback)
+}
+
+fn parse_num_prefix(s: str) -> f64 {
+    let n: i64 = str_len(s)
+    var i: i64 = 0
+    while i < n && is_num_ch(str_byte(s, i)) == 1 {
+        i = i + 1
+    }
+    if i == 0 { return str_to_f64("0") }
+    return str_to_f64(str_slice(s, 0, i))
+}
+
+fn parse_unit_suffix(s: str) -> str {
+    let n: i64 = str_len(s)
+    var i: i64 = 0
+    while i < n && is_num_ch(str_byte(s, i)) == 1 {
+        i = i + 1
+    }
+    return str_trim(str_slice(s, i, n))
+}
+
+fn parse_interval_ms(iv: str) -> i64 {
+    if str_len(iv) == 0 { return 1000 }
+    let val: i64 = parse_int_auto(iv, 0)
+    if val <= 0 { return 1000 }
+    let suf: str = parse_unit_suffix(iv)
+    if suf == "ms" { return val }
+    if suf == "m" { return val * 60000 }
+    if suf == "h" { return val * 3600000 }
+    return val * 1000
+}
+
+fn suffix_to_unit(suffix: str, fallback: str) -> str {
+    if str_len(suffix) == 0 { return fallback }
+    if suffix == "%" { return "Percent" }
+    if suffix == "C" { return "Celsius" }
+    if suffix == "F" { return "Fahrenheit" }
+    if suffix == "bar" { return "Bar" }
+    if suffix == "psi" { return "psi" }
+    if suffix == "L" { return "Liter" }
+    if suffix == "mL" { return "mL" }
+    if suffix == "W" { return "Watt" }
+    if suffix == "pH" { return "pH" }
+    if suffix == "V" { return "Volt" }
+    if suffix == "RPM" { return "RPM" }
+    if suffix == "s" { return "Second" }
+    return suffix
+}
+
+fn split_ws(s: str) -> str {
+    let n: i64 = str_len(s)
+    var i: i64 = 0
+    var out: str = ""
+    while i < n {
+        while i < n && is_ws(str_byte(s, i)) == 1 { i = i + 1 }
+        if i >= n { break }
+        let st: i64 = i
+        while i < n && is_ws(str_byte(s, i)) == 0 { i = i + 1 }
+        if str_len(out) > 0 { out = out + "\t" }
+        out = out + str_slice(s, st, i)
+    }
+    return out
+}
+
+fn hint_for_code(code: str) -> str {
+    if code == "K001" { return "declare the unit with 'unit <Name>' before referencing it in a sensor" }
+    if code == "K002" { return "declare the sensor with 'sensor <name>: <Unit> @ ...' before using it in a rule" }
+    if code == "K003" { return "match the threshold suffix (%, C, F, bar, psi, L, mL, W, pH, V, RPM, s) to the sensor unit" }
+    if code == "K004" { return "declare the actuator with 'actuator <name>: relay|pwm @ gpio(pin: N)' before using it" }
+    if code == "K005" { return "declare the schema with 'schema <Name>' before using it in ai_decide" }
+    if code == "K006" { return "assign a unique GPIO pin to each sensor and actuator" }
+    if code == "K007" { return "add a '} failsafe { <actuator>.off() }' block to every rule when using --strict" }
+    if code == "K008" { return "remove the unused declaration or reference it inside a rule" }
+    return "check Kara syntax"
+}
+
+fn emit_diag(code: str, path: str, line_no: i64, msg: str, json_mode: i64) -> i64 {
+    if json_mode == 0 {
+        eprint("error[" + code + "] " + path + ":" + i64_to_str(line_no) + ": " + msg)
+        return 0
+    }
+    print("{\"ok\":false,\"file\":" + jstr(path) + ",\"diagnostics\":[{\"code\":" + jstr(code) + ",\"file\":" + jstr(path) + ",\"line\":" + i64_to_str(line_no) + ",\"col\":1,\"message\":" + jstr(msg) + ",\"hint\":" + jstr(hint_for_code(code)) + "}]}")
+    return 0
+}
+
+fn p_has_unit(p: i64, name: str) -> i64 {
+    return map_has(p, "u:" + name)
+}
+
+fn p_has_schema(p: i64, name: str) -> i64 {
+    return map_has(p, "sc:" + name)
+}
+
+fn p_find_sensor_idx(p: i64, name: str) -> i64 {
+    let k: str = "sidx:" + name
+    if map_has(p, k) == 0 { return -1 }
+    return str_to_i64(map_get_str(p, k))
+}
+
+fn p_find_act_idx(p: i64, name: str) -> i64 {
+    let k: str = "aidx:" + name
+    if map_has(p, k) == 0 { return -1 }
+    return str_to_i64(map_get_str(p, k))
+}
+
+fn p_get_i(p: i64, k: str, fb: i64) -> i64 {
+    if map_has(p, k) == 0 { return fb }
+    return str_to_i64(map_get_str(p, k))
+}
+
+fn p_set_i(p: i64, k: str, v: i64) -> i64 {
+    map_set_str(p, k, i64_to_str(v))
+    return 0
+}
+
+fn p_get_s(p: i64, k: str) -> str {
+    if map_has(p, k) == 0 { return "" }
+    return map_get_str(p, k)
+}
+
+fn p_get_s2(p: i64, a: str, b: str) -> str {
+    let k: str = a + b
+    if map_has(p, k) == 0 { return "" }
+    return map_get_str(p, k)
+}
+
+fn p_get_s3(p: i64, a: str, b: str, c: str) -> str {
+    let k: str = a + b + c
+    if map_has(p, k) == 0 { return "" }
+    return map_get_str(p, k)
+}
+
+fn p_get_i2(p: i64, a: str, b: str, fb: i64) -> i64 {
+    let k: str = a + b
+    if map_has(p, k) == 0 { return fb }
+    return str_to_i64(map_get_str(p, k))
+}
+
+fn p_get_i3(p: i64, a: str, b: str, c: str, fb: i64) -> i64 {
+    let k: str = a + b + c
+    if map_has(p, k) == 0 { return fb }
+    return str_to_i64(map_get_str(p, k))
+}
+
+fn p_set_s(p: i64, k: str, v: str) -> i64 {
+    map_set_str(p, k, v)
+    return 0
+}
+
+fn parse_program(path: str, p: i64, json_mode: i64) -> i64 {
+    if !fs_exists(path) {
+        let msg: str = "cannot open '" + path + "'"
+        if json_mode == 1 { emit_diag("K000", path, 0, msg, 1) }
+        else { eprint("error: " + msg) }
+        return 1
+    }
+    let raw: str = fs_read(path)
+    let lines: [str] = str_split(raw, "\n")
+    p_set_i(p, "uc", 0)
+    p_set_i(p, "ec", 0)
+    p_set_i(p, "sc", 0)
+    p_set_i(p, "ac", 0)
+    p_set_i(p, "scc", 0)
+    p_set_i(p, "rc", 0)
+
+    var line_no: i64 = 0
+    var cur_r: i64 = -1
+    var in_failsafe: i64 = 0
+    var in_block_comment: i64 = 0
+
+    for raw_ln in lines {
+        line_no = line_no + 1
+        let line: str = str_trim(raw_ln)
+        if in_block_comment == 1 {
+            if str_contains(line, "*/") { in_block_comment = 0 }
+            continue
+        }
+        if str_starts_with(line, "/*") {
+            if !str_contains(str_slice(line, 2, str_len(line)), "*/") {
+                in_block_comment = 1
+            }
+            continue
+        }
+        if str_len(line) == 0 || str_starts_with(line, "//") { continue }
+
+        if str_starts_with(line, "unit ") {
+            let toks: [str] = str_split(split_ws(str_slice(line, 5, str_len(line))), "\t")
+            if len(toks) >= 1 && str_len(toks[0]) > 0 {
+                let uc: i64 = p_get_i(p, "uc", 0)
+                p_set_s(p, "unit:" + i64_to_str(uc), toks[0])
+                p_set_s(p, "u:" + toks[0], "1")
+                p_set_i(p, "uc", uc + 1)
+            }
+        } else if str_starts_with(line, "extern ") {
+            let q1: i64 = str_index_of(line, "\"")
+            if q1 >= 0 {
+                let r1: str = str_slice(line, q1 + 1, str_len(line))
+                let q2: i64 = str_index_of(r1, "\"")
+                if q2 > 0 {
+                    let lib: str = str_slice(r1, 0, q2)
+                    let ec: i64 = p_get_i(p, "ec", 0)
+                    p_set_s(p, "ext:" + i64_to_str(ec), lib)
+                    p_set_i(p, "ec", ec + 1)
+                }
+            }
+        } else if str_starts_with(line, "schema ") {
+            let toks: [str] = str_split(split_ws(str_slice(line, 7, str_len(line))), "\t")
+            if len(toks) >= 1 && str_len(toks[0]) > 0 {
+                let scc: i64 = p_get_i(p, "scc", 0)
+                p_set_s(p, "schema:" + i64_to_str(scc), toks[0])
+                p_set_s(p, "sc:" + toks[0], "1")
+                p_set_i(p, "scc", scc + 1)
+            }
+        } else if str_starts_with(line, "sensor ") {
+            let body: str = str_slice(line, 7, str_len(line))
+            let ci: i64 = str_index_of(body, ":")
+            if ci > 0 {
+                let name: str = str_trim(str_slice(body, 0, ci))
+                let rest: str = str_trim(str_slice(body, ci + 1, str_len(body)))
+                let ai: i64 = str_index_of(rest, "@")
+                var unit: str = rest
+                var spec: str = ""
+                if ai >= 0 {
+                    unit = str_trim(str_slice(rest, 0, ai))
+                    spec = str_trim(str_slice(rest, ai + 1, str_len(rest)))
+                }
+                if p_has_unit(p, unit) == 0 {
+                    emit_diag("K001", path, line_no, "undeclared unit '" + unit + "' for sensor '" + name + "'", json_mode)
+                    return 1
+                }
+                var pin: i64 = parse_int_field(spec, "pin:", 34)
+                var hpin: i64 = 0
+                if str_contains(spec, "pin:") { hpin = 1 }
+                if hpin == 1 {
+                    let pkey: str = "pin:" + i64_to_str(pin)
+                    if map_has(p, pkey) == 1 {
+                        emit_diag("K006", path, line_no, "duplicate GPIO pin " + i64_to_str(pin) + " for sensor '" + name + "' (already used by " + p_get_s(p, pkey) + ")", json_mode)
+                        return 1
+                    }
+                    p_set_s(p, pkey, "sensor '" + name + "'")
+                }
+                var def_addr: i64 = 1
+                if str_contains(spec, "bme280") { def_addr = 118 }
+                let addr: i64 = parse_int_field(spec, "addr:", def_addr)
+                let reg: i64 = parse_int_field(spec, "reg:", 16)
+                let sc: i64 = p_get_i(p, "sc", 0)
+                let px: str = "s:" + i64_to_str(sc) + ":"
+                p_set_s(p, px + "name", name)
+                p_set_s(p, px + "unit", unit)
+                p_set_s(p, px + "spec", spec)
+                p_set_i(p, px + "pin", pin)
+                p_set_i(p, px + "hpin", hpin)
+                p_set_i(p, px + "addr", addr)
+                p_set_i(p, px + "reg", reg)
+                p_set_i(p, "sidx:" + name, sc)
+                p_set_i(p, "sc", sc + 1)
+            }
+        } else if str_starts_with(line, "actuator ") {
+            let body: str = str_slice(line, 9, str_len(line))
+            let ci: i64 = str_index_of(body, ":")
+            if ci > 0 {
+                let name: str = str_trim(str_slice(body, 0, ci))
+                let rest: str = str_trim(str_slice(body, ci + 1, str_len(body)))
+                let ai: i64 = str_index_of(rest, "@")
+                var kind: str = rest
+                var spec: str = ""
+                if ai >= 0 {
+                    kind = str_trim(str_slice(rest, 0, ai))
+                    spec = str_trim(str_slice(rest, ai + 1, str_len(rest)))
+                }
+                var pin: i64 = parse_int_field(spec, "pin:", 18)
+                var hpin: i64 = 0
+                if str_contains(spec, "pin:") { hpin = 1 }
+                if hpin == 1 {
+                    let pkey: str = "pin:" + i64_to_str(pin)
+                    if map_has(p, pkey) == 1 {
+                        emit_diag("K006", path, line_no, "duplicate GPIO pin " + i64_to_str(pin) + " for actuator '" + name + "' (already used by " + p_get_s(p, pkey) + ")", json_mode)
+                        return 1
+                    }
+                    p_set_s(p, pkey, "actuator '" + name + "'")
+                }
+                let ac: i64 = p_get_i(p, "ac", 0)
+                let px: str = "a:" + i64_to_str(ac) + ":"
+                p_set_s(p, px + "name", name)
+                p_set_s(p, px + "kind", kind)
+                p_set_s(p, px + "spec", spec)
+                p_set_i(p, px + "pin", pin)
+                p_set_i(p, px + "hpin", hpin)
+                p_set_i(p, "aidx:" + name, ac)
+                p_set_i(p, "ac", ac + 1)
+            }
+        } else if str_starts_with(line, "rule ") {
+            let toks: [str] = str_split(split_ws(str_slice(line, 5, str_len(line))), "\t")
+            if len(toks) >= 3 && toks[1] == "every" {
+                let rc: i64 = p_get_i(p, "rc", 0)
+                let rx: str = "r:" + i64_to_str(rc) + ":"
+                p_set_s(p, rx + "name", toks[0])
+                p_set_s(p, rx + "iv", toks[2])
+                p_set_i(p, rx + "line", line_no)
+                p_set_i(p, rx + "on_cnt", 0)
+                p_set_i(p, rx + "off_cnt", 0)
+                p_set_i(p, rx + "fs_cnt", 0)
+                p_set_i(p, rx + "has_c2", 0)
+                p_set_i(p, rx + "has_hyst", 0)
+                p_set_i(p, rx + "has_sched", 0)
+                p_set_i(p, rx + "has_ai", 0)
+                p_set_i(p, rx + "has_fs", 0)
+                cur_r = rc
+                in_failsafe = 0
+                p_set_i(p, "rc", rc + 1)
+            }
+        } else if cur_r >= 0 && str_starts_with(line, "hysteresis ") {
+            let rx: str = "r:" + i64_to_str(cur_r) + ":"
+            p_set_i(p, rx + "has_hyst", 1)
+            p_set_s(p, rx + "off_th", str_trim(str_slice(line, 11, str_len(line))))
+        } else if cur_r >= 0 && str_starts_with(line, "schedule ") {
+            let sw: str = str_trim(str_slice(line, 9, str_len(line)))
+            let dp: [str] = str_split(sw, "-")
+            if len(dp) == 2 {
+                let p1: [str] = str_split(dp[0], ":")
+                let p2: [str] = str_split(dp[1], ":")
+                if len(p1) == 2 && len(p2) == 2 {
+                    let sh: i64 = parse_int_auto(p1[0], -1)
+                    let sm: i64 = parse_int_auto(p1[1], -1)
+                    let eh: i64 = parse_int_auto(p2[0], -1)
+                    let em: i64 = parse_int_auto(p2[1], -1)
+                    if sh >= 0 && sh <= 23 && sm >= 0 && sm <= 59 && eh >= 0 && eh <= 23 && em >= 0 && em <= 59 {
+                        let rx: str = "r:" + i64_to_str(cur_r) + ":"
+                        p_set_i(p, rx + "has_sched", 1)
+                        p_set_i(p, rx + "sh", sh)
+                        p_set_i(p, rx + "sm", sm)
+                        p_set_i(p, rx + "eh", eh)
+                        p_set_i(p, rx + "em", em)
+                    }
+                }
+            }
+        } else if cur_r >= 0 && str_starts_with(line, "ai_decide ") {
+            let toks: [str] = str_split(split_ws(str_slice(line, 10, str_len(line))), "\t")
+            if len(toks) >= 1 && str_len(toks[0]) > 0 {
+                let sname: str = toks[0]
+                if p_has_schema(p, sname) == 0 {
+                    emit_diag("K005", path, line_no, "undeclared schema '" + sname + "'", json_mode)
+                    return 1
+                }
+                var min_c: str = "0.80"
+                if len(toks) >= 3 && toks[1] == "min_confidence" { min_c = toks[2] }
+                let rx: str = "r:" + i64_to_str(cur_r) + ":"
+                p_set_i(p, rx + "has_ai", 1)
+                p_set_s(p, rx + "schema", sname)
+                p_set_s(p, rx + "min_c", min_c)
+            }
+        } else if cur_r >= 0 && str_contains(line, "failsafe") {
+            let rx: str = "r:" + i64_to_str(cur_r) + ":"
+            p_set_i(p, rx + "has_fs", 1)
+            in_failsafe = 1
+        } else if cur_r >= 0 && str_starts_with(line, "if ") {
+            let toks: [str] = str_split(split_ws(str_slice(line, 3, str_len(line))), "\t")
+            if len(toks) >= 3 {
+                let sname: str = toks[0]
+                let op: str = toks[1]
+                let vs: str = toks[2]
+                let sidx: i64 = p_find_sensor_idx(p, sname)
+                if sidx < 0 {
+                    emit_diag("K002", path, line_no, "unknown sensor '" + sname + "'", json_mode)
+                    return 1
+                }
+                let sunit: str = p_get_s(p, "s:" + i64_to_str(sidx) + ":unit")
+                let th: f64 = parse_num_prefix(vs)
+                let u: str = suffix_to_unit(parse_unit_suffix(vs), sunit)
+                if u != sunit {
+                    emit_diag("K003", path, line_no, "unit mismatch for sensor '" + sname + "' (expected " + sunit + ", got " + u + ")", json_mode)
+                    return 1
+                }
+                let rx: str = "r:" + i64_to_str(cur_r) + ":"
+                p_set_s(p, rx + "s1", sname)
+                p_set_s(p, rx + "op1", op)
+                p_set_s(p, rx + "th1", fmt_f2(th))
+                p_set_s(p, rx + "u1", u)
+                if len(toks) >= 7 && (toks[3] == "&&" || toks[3] == "||") {
+                    let s2name: str = toks[4]
+                    let op2: str = toks[5]
+                    let vs2: str = toks[6]
+                    let s2idx: i64 = p_find_sensor_idx(p, s2name)
+                    if s2idx < 0 {
+                        emit_diag("K002", path, line_no, "unknown sensor '" + s2name + "'", json_mode)
+                        return 1
+                    }
+                    let s2unit: str = p_get_s(p, "s:" + i64_to_str(s2idx) + ":unit")
+                    let th2: f64 = parse_num_prefix(vs2)
+                    let u2: str = suffix_to_unit(parse_unit_suffix(vs2), s2unit)
+                    if u2 != s2unit {
+                        emit_diag("K003", path, line_no, "unit mismatch for sensor '" + s2name + "' (expected " + s2unit + ", got " + u2 + ")", json_mode)
+                        return 1
+                    }
+                    p_set_i(p, rx + "has_c2", 1)
+                    p_set_s(p, rx + "lop", toks[3])
+                    p_set_s(p, rx + "s2", s2name)
+                    p_set_s(p, rx + "op2", op2)
+                    p_set_s(p, rx + "th2", fmt_f2(th2))
+                    p_set_s(p, rx + "u2", u2)
+                }
+            }
+        } else if cur_r >= 0 && str_contains(line, ".on(") {
+            let oi: i64 = str_index_of(line, ".on(")
+            let aname: str = str_trim(str_slice(line, 0, oi))
+            if p_find_act_idx(p, aname) < 0 {
+                emit_diag("K004", path, line_no, "unknown actuator '" + aname + "'", json_mode)
+                return 1
+            }
+            var dur: i64 = 0
+            let fi: i64 = str_index_of(line, "for:")
+            if fi >= 0 {
+                dur = parse_int_auto(str_slice(line, fi + 4, str_len(line)), 0)
+            }
+            let rx: str = "r:" + i64_to_str(cur_r) + ":"
+            if str_len(p_get_s(p, rx + "on_act")) == 0 {
+                p_set_s(p, rx + "on_act", aname)
+                p_set_i(p, rx + "dur", dur)
+            }
+            let oc: i64 = p_get_i(p, rx + "on_cnt", 0)
+            if oc < 8 {
+                p_set_s(p, rx + "on_a:" + i64_to_str(oc), aname)
+                p_set_i(p, rx + "on_d:" + i64_to_str(oc), dur)
+                p_set_i(p, rx + "on_cnt", oc + 1)
+            }
+        } else if cur_r >= 0 && str_contains(line, ".off()") {
+            let oi: i64 = str_index_of(line, ".off()")
+            let aname: str = str_trim(str_slice(line, 0, oi))
+            if p_find_act_idx(p, aname) < 0 {
+                emit_diag("K004", path, line_no, "unknown actuator '" + aname + "'", json_mode)
+                return 1
+            }
+            let rx: str = "r:" + i64_to_str(cur_r) + ":"
+            if in_failsafe == 1 {
+                if str_len(p_get_s(p, rx + "fs_act")) == 0 { p_set_s(p, rx + "fs_act", aname) }
+                let fc: i64 = p_get_i(p, rx + "fs_cnt", 0)
+                if fc < 8 {
+                    p_set_s(p, rx + "fs_a:" + i64_to_str(fc), aname)
+                    p_set_i(p, rx + "fs_cnt", fc + 1)
+                }
+            } else {
+                if str_len(p_get_s(p, rx + "off_act")) == 0 { p_set_s(p, rx + "off_act", aname) }
+                let ofc: i64 = p_get_i(p, rx + "off_cnt", 0)
+                if ofc < 8 {
+                    p_set_s(p, rx + "off_a:" + i64_to_str(ofc), aname)
+                    p_set_i(p, rx + "off_cnt", ofc + 1)
+                }
+            }
+        }
+    }
+    return 0
+}
