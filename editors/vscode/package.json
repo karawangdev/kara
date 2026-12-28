@@ -1,0 +1,38 @@
+{
+  "name": "kara-lang",
+  "displayName": "Kara Language (.kr)",
+  "description": "Syntax highlighting and language support for the Kara (.kr) industrial & IoT automation DSL by KarawangDev.",
+  "version": "0.1.0",
+  "publisher": "karawangdev",
+  "license": "AGPL-3.0",
+  "homepage": "https://github.com/karawangdev/kara",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/karawangdev/kara.git"
+  },
+  "bugs": {
+    "url": "https://github.com/karawangdev/kara/issues"
+  },
+  "keywords": ["kara", "kr", "iot", "plc", "modbus", "karawangdev", "dsl"],
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kara",
+        "aliases": ["Kara", "kara", "kr"],
+        "extensions": [".kr"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kara",
+        "scopeName": "source.kara",
+        "path": "./syntaxes/kara.tmLanguage.json"
+      }
+    ]
+  }
+}

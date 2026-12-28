@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Kara",
+  "scopeName": "source.kara",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#schedule" },
+    { "include": "#quantities" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#drivers" },
+    { "include": "#methods" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.kara", "match": "//.*$" },
+        { "name": "comment.block.kara", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.kara",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.kara", "match": "\\\\[\"\\\\ntr0]" }
+      ]
+    },
+    "schedule": {
+      "patterns": [
+        { "name": "constant.numeric.time-range.kara", "match": "\\b[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]\\b" }
+      ]
+    },
+    "quantities": {
+      "patterns": [
+        { "name": "constant.numeric.quantity.kara", "match": "\\b[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|bar|psi|C|F|K|%)\\b" },
+        { "name": "constant.numeric.percent.kara", "match": "\\b[0-9]+(?:\\.[0-9]+)?%" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.kara", "match": "\\b0x[0-9A-Fa-f]+\\b" },
+        { "name": "constant.numeric.float.kara", "match": "\\b[0-9]+\\.[0-9]+\\b" },
+        { "name": "constant.numeric.integer.kara", "match": "\\b[0-9]+\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.declaration.kara", "match": "\\b(unit|schema|sensor|actuator|rule)\\b" },
+        { "name": "keyword.control.kara", "match": "\\b(every|failsafe|if|else|schedule|hysteresis|ai_decide|min_confidence)\\b" },
+        { "name": "constant.language.boolean.kara", "match": "\\b(true|false)\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "storage.type.kara", "match": "\\b(Percent|Celsius|Fahrenheit|Kelvin|Bar|Psi|Second|Minute|Hour|relay|pwm|str|f32|f64|i32|i64|bool)\\b" }
+      ]
+    },
+    "drivers": {
+      "patterns": [
+        { "name": "entity.name.tag.driver.kara", "match": "@\\s*(modbus|gpio|bme280|dht22|mqtt|http|sim)\\b" }
+      ]
+    },
+    "methods": {
+      "patterns": [
+        { "name": "support.function.kara", "match": "\\b(on|off|set|read|write|log|alert)(?=\\s*\\()" },
+        { "name": "variable.parameter.kara", "match": "\\b(addr|reg|pin|for|min|max)(?=\\s*:)" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.kara", "match": "(==|!=|<=|>=|&&|\\|\\||[:@=<>!+\\-*/])" }
+      ]
+    }
+  }
+}

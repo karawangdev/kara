@@ -1,0 +1,23 @@
+{
+  "name": "tree-sitter-kara",
+  "version": "0.1.0",
+  "description": "Kara (.kr) grammar for tree-sitter (Neovim, Zed, Helix)",
+  "repository": "github:karawangdev/kara",
+  "license": "AGPL-3.0",
+  "main": "bindings/node",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "keywords": ["incremental", "parsing", "tree-sitter", "kara", "iot", "plc"],
+  "tree-sitter": [
+    {
+      "scope": "source.kara",
+      "file-types": ["kr"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "devDependencies": {
+    "tree-sitter-cli": "^0.24.0"
+  }
+}
