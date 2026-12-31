@@ -255,7 +255,80 @@ echo "[37/38] Testing emit-twin (1-file HTML digital twin)..."
 ./karac emit-twin examples/greenhouse_schedule.kr | grep -q "Kara Digital Twin"
 ./karac emit-twin examples/greenhouse_schedule.kr | grep -q "greenhouse_siang"
 
-echo "[38/38] Testing emit-systemd (Linux systemd service unit)..."
+echo "[38/39] Testing emit-systemd (Linux systemd service unit)..."
 ./karac emit-systemd examples/greenhouse_schedule.kr | grep -q "\[Service\]"
 
-echo "All 38 Kara smoke tests passed!"
+echo "[39/39] Testing emit-c compiles cleanly for multi-rule files..."
+cat << 'EOF' > /tmp/k_multi.kr
+unit Percent
+unit Millisecond
+sensor batt_pct: Percent @ gpio(pin: 4)
+sensor scan_ms: Millisecond @ gpio(pin: 5)
+actuator sleep_mode: relay @ gpio(pin: 13)
+actuator key_latch: relay @ gpio(pin: 14)
+rule r_batt every 30s {
+    if batt_pct < 20% {
+        sleep_mode.on(for: 60s)
+    } else {
+        sleep_mode.off()
+    }
+} failsafe {
+    sleep_mode.off()
+}
+rule r_deb every 1s {
+    if scan_ms > 5 {
+        key_latch.on(for: 1s)
+    } else {
+        key_latch.off()
+    }
+} failsafe {
+    key_latch.off()
+}
+EOF
+./karac emit-c /tmp/k_multi.kr > /tmp/k_multi.c
+cc -std=c99 -Wall -Wextra /tmp/k_multi.c -lm -o /tmp/k_multi_bin
+/tmp/k_multi_bin 10 | grep -q "rule:r_batt"
+/tmp/k_multi_bin 10 | grep -q "rule:r_deb"
+rm -f /tmp/k_multi.kr /tmp/k_multi.c /tmp/k_multi_bin
+
+echo "[40/40] Testing emit-c --bare-metal (freestanding C99, hysteresis, interval, failsafe)..."
+./karac emit-c --bare-metal examples/greenhouse_compound.kr > /tmp/kara_bm.h
+! grep -qE '#include <(stdio|stdlib|string|math)\.h>' /tmp/kara_bm.h
+cc -std=c99 -ffreestanding -Wall -Wextra -Werror -Wno-unused-function -x c -fsyntax-only /tmp/kara_bm.h
+cat << 'EOF' > /tmp/test_bm.c
+#include <assert.h>
+#include "/tmp/kara_bm.h"
+int main(void) {
+    KaraBareState st;
+    kara_init(&st);
+    KaraBareInputs in = {0};
+    in.suhu = 40.0; in.suhu_ok = true;
+    in.lembab = 80.0; in.lembab_ok = true;
+    kara_step(&st, &in, 1000U);
+    assert(st.initialized && st.kipas && !st.rule_ventilasi_cerdas_failsafe);
+    /* Inside interval (15s) -> skipped even if values drop */
+    in.suhu = 20.0; in.lembab = 30.0;
+    kara_step(&st, &in, 2000U);
+    assert(st.kipas);
+    /* Hysteresis hold at 32C after interval */
+    in.suhu = 32.0; in.lembab = 50.0;
+    kara_step(&st, &in, 16000U);
+    assert(st.kipas);
+    /* Drops below hysteresis threshold -> OFF */
+    in.suhu = 28.0; in.lembab = 50.0;
+    kara_step(&st, &in, 32000U);
+    assert(!st.kipas);
+    /* Re-arm and verify NaN failsafe without math.h */
+    in.suhu = 40.0; in.lembab = 80.0;
+    kara_step(&st, &in, 48000U);
+    assert(st.kipas);
+    in.suhu = 0.0 / 0.0;
+    kara_step(&st, &in, 64000U);
+    assert(!st.kipas && st.rule_ventilasi_cerdas_failsafe);
+    return 0;
+}
+EOF
+cc -std=c99 -O2 -Wall -Wextra -Werror /tmp/test_bm.c -o /tmp/test_bm && /tmp/test_bm
+rm -f /tmp/kara_bm.h /tmp/test_bm.c /tmp/test_bm
+
+echo "All 40 Kara smoke tests passed!"

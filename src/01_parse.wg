@@ -84,7 +84,7 @@ fn fmt_f2(x: f64) -> str {
     return fmt_f_dec(x, 2)
 }
 
-fn jstr(s: str) -> str {
+fn kjstr(s: str) -> str {
     return "\"" + json_escape(s) + "\""
 }
 
@@ -230,7 +230,7 @@ fn emit_diag(code: str, path: str, line_no: i64, msg: str, json_mode: i64) -> i6
         eprint("error[" + code + "] " + path + ":" + i64_to_str(line_no) + ": " + msg)
         return 0
     }
-    print("{\"ok\":false,\"file\":" + jstr(path) + ",\"diagnostics\":[{\"code\":" + jstr(code) + ",\"file\":" + jstr(path) + ",\"line\":" + i64_to_str(line_no) + ",\"col\":1,\"message\":" + jstr(msg) + ",\"hint\":" + jstr(hint_for_code(code)) + "}]}")
+    print("{\"ok\":false,\"file\":" + kjstr(path) + ",\"diagnostics\":[{\"code\":" + kjstr(code) + ",\"file\":" + kjstr(path) + ",\"line\":" + i64_to_str(line_no) + ",\"col\":1,\"message\":" + kjstr(msg) + ",\"hint\":" + kjstr(hint_for_code(code)) + "}]}")
     return 0
 }
 
