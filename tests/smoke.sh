@@ -331,4 +331,46 @@ EOF
 cc -std=c99 -O2 -Wall -Wextra -Werror /tmp/test_bm.c -o /tmp/test_bm && /tmp/test_bm
 rm -f /tmp/kara_bm.h /tmp/test_bm.c /tmp/test_bm
 
-echo "All 40 Kara smoke tests passed!"
+echo "[41/42] Testing emit-c --bare-metal --float (Cortex-M4F FPU, zero double promotion)..."
+./karac emit-c --bare-metal --float examples/greenhouse_compound.kr > /tmp/kara_bm_f32.h
+grep -q "float suhu;" /tmp/kara_bm_f32.h
+! grep -q "double " /tmp/kara_bm_f32.h
+cc -std=c99 -ffreestanding -Wall -Wextra -Wdouble-promotion -Werror -Wno-unused-function -x c -fsyntax-only /tmp/kara_bm_f32.h
+rm -f /tmp/kara_bm_f32.h
+
+echo "[42/42] Testing karac sim --rule=<name> --json..."
+cat << 'EOF' > /tmp/k_sim_r.kr
+unit Percent
+unit Millisecond
+sensor batt: Percent @ gpio(pin: 4)
+sensor gap: Millisecond @ gpio(pin: 5)
+actuator save: relay @ gpio(pin: 13)
+actuator combo: relay @ gpio(pin: 14)
+rule r_batt every 30s {
+    if batt < 20% {
+        save.on(for: 60s)
+    } else {
+        save.off()
+    }
+} failsafe {
+    save.off()
+}
+rule r_combo every 1s {
+    if gap < 32 {
+        combo.on(for: 1s)
+    } else {
+        combo.off()
+    }
+} failsafe {
+    combo.off()
+}
+EOF
+./karac sim --json --rule=r_combo /tmp/k_sim_r.kr | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["rule"]=="r_combo" and d["sensor"]=="gap"'
+set +e
+./karac sim --json --rule=nope /tmp/k_sim_r.kr | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False'
+SRC=$?
+set -e
+test "$SRC" -eq 0
+rm -f /tmp/k_sim_r.kr
+
+echo "All 42 Kara smoke tests passed!"
