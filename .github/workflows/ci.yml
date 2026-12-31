@@ -21,7 +21,35 @@ jobs:
 
       - name: Install build dependencies (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y gcc
+        run: sudo apt-get update && sudo apt-get install -y gcc curl jq tar
+
+      - name: Install wangc from karawangdev/wang releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            ASSET_MATCH="darwin-arm64.tar.gz"
+          else
+            ASSET_MATCH="linux-x86_64.tar.gz"
+          fi
+          mkdir -p "$HOME/.local/bin" /tmp/wang_dl
+          URL=$(curl -fsSL https://api.github.com/repos/karawangdev/wang/releases/latest \
+            | jq -r ".assets[] | select(.name | endswith(\"${ASSET_MATCH}\")) | .browser_download_url" \
+            | head -n 1)
+          echo "Downloading wangc from: $URL"
+          curl -fsSL "$URL" -o /tmp/wang.tar.gz
+          tar -xzf /tmp/wang.tar.gz -C /tmp/wang_dl
+          WANGC_BIN=$(find /tmp/wang_dl -type f -name "wangc" | head -n 1)
+          if [ -z "$WANGC_BIN" ]; then
+            echo "ERROR: wangc binary not found in archive"
+            ls -laR /tmp/wang_dl
+            exit 1
+          fi
+          chmod +x "$WANGC_BIN"
+          cp "$WANGC_BIN" "$HOME/.local/bin/wangc"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/wangc" --version
+          rm -rf /tmp/wang.tar.gz /tmp/wang_dl
 
       - name: Build and run smoke tests
-        run: make CFLAGS="-O2 -Wall -Wextra" test
+        run: make test
